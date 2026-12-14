@@ -1,0 +1,185 @@
+-- wvisuals v1 | Arceus X Neo | client-side visual menu
+-- Standalone: no Roblox Studio folders, ModuleScripts, or ReplicatedStorage setup.
+-- GLB files cannot be loaded directly by Roblox Luau. Add Roblox model asset IDs
+-- to MODEL_IDS after importing the GLBs into Roblox.
+
+local Players = game:GetService("Players")
+local Lighting = game:GetService("Lighting")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local GUI_NAME = "WVisualsV1_Arceus"
+local old = playerGui:FindFirstChild(GUI_NAME)
+if old then old:Destroy() end
+
+-- Fill in Roblox asset IDs after uploading/importing the GLB models.
+-- Example: AWP = 1234567890 (numbers only)
+local MODEL_IDS = {
+    ["Tung Tung Sahur"] = nil,
+    ["ОЗК / Hazmat"] = nil,
+    ["AWP"] = nil,
+    ["AK-47"] = nil,
+}
+
+local shaders = {
+ {"Clean",0,0.05,0.04,0.04,Color3.new(1,1,1)}, {"Cinematic",-0.02,0.18,-0.08,0.18,Color3.new(1,1,1)},
+ {"Vibrant",0.02,0.12,0.35,0.12,Color3.new(1,1,1)}, {"Soft",0.04,-0.08,0.08,0.16,Color3.new(1,1,1)},
+ {"Cold",-0.02,0.12,-0.12,0.06,Color3.fromRGB(205,225,255)}, {"Warm",0,0.08,0.12,0.08,Color3.fromRGB(255,226,190)},
+ {"Noir",-0.04,0.3,-1,0.05,Color3.new(1,1,1)}, {"Retro",-0.02,0.16,-0.2,0.08,Color3.fromRGB(255,235,205)},
+ {"Dream",0.05,-0.12,0.18,0.3,Color3.new(1,1,1)}, {"Sharp",-0.03,0.28,0.08,0,Color3.new(1,1,1)},
+ {"Pastel",0.06,-0.15,-0.18,0.16,Color3.new(1,1,1)}, {"Emerald",-0.02,0.12,0.2,0.08,Color3.fromRGB(205,255,220)},
+ {"Sunset",-0.03,0.2,0.25,0.12,Color3.fromRGB(255,205,165)}, {"Moonlight",-0.05,0.22,-0.25,0.04,Color3.fromRGB(190,205,255)},
+ {"Film",-0.02,0.14,-0.1,0.06,Color3.new(1,1,1)}, {"Bright",0.08,0.05,0.1,0.1,Color3.new(1,1,1)},
+ {"Muted",-0.03,0.05,-0.4,0,Color3.new(1,1,1)}, {"Candy",0.03,0.16,0.5,0.18,Color3.new(1,1,1)},
+ {"Steel",-0.05,0.25,-0.35,0.02,Color3.fromRGB(215,225,235)}, {"Golden",0,0.15,0.2,0.1,Color3.fromRGB(255,240,190)},
+}
+local fogs = {
+ {"Light",Color3.fromRGB(220,230,240),0.18,0.5},{"White",Color3.fromRGB(245,245,245),0.35,1},
+ {"Grey",Color3.fromRGB(130,135,145),0.4,1.2},{"Blue",Color3.fromRGB(110,170,230),0.3,1},
+ {"Deep Blue",Color3.fromRGB(35,65,120),0.45,1.5},{"Red",Color3.fromRGB(190,65,65),0.3,1},
+ {"Orange",Color3.fromRGB(235,145,75),0.28,1},{"Yellow",Color3.fromRGB(230,210,120),0.25,0.8},
+ {"Green",Color3.fromRGB(100,180,120),0.3,1},{"Purple",Color3.fromRGB(145,105,190),0.32,1},
+ {"Pink",Color3.fromRGB(235,155,190),0.28,0.9},{"Teal",Color3.fromRGB(80,190,180),0.3,1},
+ {"Forest",Color3.fromRGB(65,100,70),0.5,1.8},{"Desert",Color3.fromRGB(205,165,110),0.32,1.3},
+ {"Arctic",Color3.fromRGB(195,225,245),0.4,1.5},{"Toxic",Color3.fromRGB(150,220,70),0.38,1.2},
+ {"Ash",Color3.fromRGB(90,90,90),0.55,2},{"Misty",Color3.fromRGB(205,215,220),0.62,2.5},
+ {"Night",Color3.fromRGB(35,45,75),0.42,1.7},{"Sunrise",Color3.fromRGB(255,185,135),0.25,0.8},
+}
+local corrections = {
+ {"Neutral",0,0,0,Color3.new(1,1,1)}, {"Warm",0.03,0.08,0.12,Color3.fromRGB(255,225,195)},
+ {"Cold",0,0.12,-0.08,Color3.fromRGB(205,225,255)}, {"Vivid",0.02,0.18,0.35,Color3.new(1,1,1)},
+ {"Desaturated",-0.02,0.1,-0.65,Color3.new(1,1,1)},
+}
+
+local function getEffect(className, name)
+    local obj = Lighting:FindFirstChild(name)
+    if not obj or not obj:IsA(className) then
+        if obj then obj:Destroy() end
+        obj = Instance.new(className)
+        obj.Name = name
+        obj.Parent = Lighting
+    end
+    return obj
+end
+local shaderCC = getEffect("ColorCorrectionEffect", "WVisuals_ShaderCC")
+local bloom = getEffect("BloomEffect", "WVisuals_Bloom")
+local fog = getEffect("Atmosphere", "WVisuals_Atmosphere")
+local cc = getEffect("ColorCorrectionEffect", "WVisuals_CC")
+local rainbowConnection
+local function stopRainbow()
+    if rainbowConnection then rainbowConnection:Disconnect(); rainbowConnection = nil end
+end
+local function applyShader(p)
+    stopRainbow()
+    shaderCC.Brightness, shaderCC.Contrast, shaderCC.Saturation, shaderCC.TintColor = p[2],p[3],p[4],p[6]
+    bloom.Intensity, bloom.Size, bloom.Threshold = p[5],24,1
+    shaderCC.Enabled, bloom.Enabled = true,true
+end
+local function applyFog(p)
+    stopRainbow()
+    fog.Color, fog.Decay, fog.Density, fog.Haze, fog.Glare = p[2],p[2],p[3],p[4],0
+    fog.Enabled = true
+end
+local function rainbowFog()
+    stopRainbow()
+    fog.Density, fog.Haze, fog.Enabled = 0.35,1,true
+    local hue = 0
+    rainbowConnection = RunService.RenderStepped:Connect(function(dt)
+        hue = (hue + dt * 0.12) % 1
+        local color = Color3.fromHSV(hue,0.85,1)
+        fog.Color, fog.Decay = color,color
+    end)
+end
+local function applyCC(p)
+    stopRainbow()
+    cc.Brightness,cc.Contrast,cc.Saturation,cc.TintColor = p[2],p[3],p[4],p[5]
+    cc.Enabled = true
+end
+local function resetEffects()
+    stopRainbow()
+    shaderCC.Enabled,bloom.Enabled,fog.Enabled,cc.Enabled = false,false,false,false
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name,gui.ResetOnSpawn,gui.ZIndexBehavior = GUI_NAME,false,Enum.ZIndexBehavior.Sibling
+pcall(function() gui.Parent = game:GetService("CoreGui") end)
+if not gui.Parent then gui.Parent = playerGui end
+local main = Instance.new("Frame")
+main.Name="Main"; main.Size=UDim2.fromOffset(365,440); main.Position=UDim2.new(0,18,0.5,-220)
+main.BackgroundColor3=Color3.fromRGB(13,13,16); main.BorderSizePixel=0; main.Parent=gui
+Instance.new("UICorner",main).CornerRadius=UDim.new(0,12)
+local outline=Instance.new("UIStroke",main); outline.Color=Color3.fromRGB(62,62,72); outline.Thickness=1
+local top=Instance.new("Frame"); top.Size=UDim2.new(1,0,0,46); top.BackgroundTransparency=1; top.Parent=main
+local title=Instance.new("TextLabel"); title.Size=UDim2.new(1,-55,1,0); title.Position=UDim2.fromOffset(14,0); title.BackgroundTransparency=1
+ title.Text="wvisuals v1"; title.TextColor3=Color3.new(1,1,1); title.Font=Enum.Font.GothamBold; title.TextSize=19; title.TextXAlignment=Enum.TextXAlignment.Left; title.Parent=top
+local close=Instance.new("TextButton"); close.Size=UDim2.fromOffset(32,30); close.Position=UDim2.new(1,-40,0,8); close.Text="×"; close.TextSize=22; close.Font=Enum.Font.Gotham; close.TextColor3=Color3.new(1,1,1); close.BackgroundColor3=Color3.fromRGB(45,45,54); close.Parent=top; Instance.new("UICorner",close).CornerRadius=UDim.new(0,7)
+close.MouseButton1Click:Connect(function() gui:Destroy(); stopRainbow() end)
+-- Drag window on touch or mouse
+local dragging,dragStart,startPos=false,nil,nil
+top.InputBegan:Connect(function(input) if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then dragging=true; dragStart=input.Position; startPos=main.Position end end)
+top.InputChanged:Connect(function(input) if input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch then dragStart=dragStart or input.Position end end)
+UserInputService.InputChanged:Connect(function(input)
+ if dragging and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then
+  local delta=input.Position-dragStart; main.Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+delta.X,startPos.Y.Scale,startPos.Y.Offset+delta.Y)
+ end
+end)
+UserInputService.InputEnded:Connect(function(input) if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then dragging=false; dragStart=nil end end)
+
+local tabs=Instance.new("ScrollingFrame"); tabs.Size=UDim2.new(1,-18,0,36); tabs.Position=UDim2.fromOffset(9,49); tabs.BackgroundTransparency=1; tabs.BorderSizePixel=0; tabs.ScrollBarThickness=2; tabs.ScrollingDirection=Enum.ScrollingDirection.X; tabs.CanvasSize=UDim2.new(0,520,0,0); tabs.Parent=main
+local tabLayout=Instance.new("UIListLayout",tabs); tabLayout.FillDirection=Enum.FillDirection.Horizontal; tabLayout.Padding=UDim.new(0,5)
+local content=Instance.new("ScrollingFrame"); content.Size=UDim2.new(1,-18,1,-96); content.Position=UDim2.fromOffset(9,90); content.BackgroundColor3=Color3.fromRGB(21,21,26); content.BorderSizePixel=0; content.ScrollBarThickness=4; content.AutomaticCanvasSize=Enum.AutomaticSize.Y; content.CanvasSize=UDim2.new(); content.Parent=main
+Instance.new("UICorner",content).CornerRadius=UDim.new(0,8)
+local padding=Instance.new("UIPadding",content); padding.PaddingTop=UDim.new(0,8); padding.PaddingLeft=UDim.new(0,8); padding.PaddingRight=UDim.new(0,8); padding.PaddingBottom=UDim.new(0,8)
+local layout=Instance.new("UIListLayout",content); layout.Padding=UDim.new(0,6); layout.SortOrder=Enum.SortOrder.LayoutOrder
+local function clearContent() for _,v in ipairs(content:GetChildren()) do if v:IsA("TextButton") or v:IsA("TextLabel") then v:Destroy() end end end
+local function addLabel(text)
+ local l=Instance.new("TextLabel"); l.Size=UDim2.new(1,-4,0,30); l.BackgroundTransparency=1; l.Text=text; l.TextColor3=Color3.fromRGB(190,190,202); l.Font=Enum.Font.GothamBold; l.TextSize=12; l.TextXAlignment=Enum.TextXAlignment.Left; l.TextWrapped=true; l.Parent=content; return l
+end
+local function addButton(text,callback,sub)
+ local b=Instance.new("TextButton"); b.Size=UDim2.new(1,-4,0,38); b.BackgroundColor3=Color3.fromRGB(36,36,44); b.BorderSizePixel=0; b.Text=text; b.TextColor3=Color3.fromRGB(245,245,248); b.Font=Enum.Font.Gotham; b.TextSize=13; b.TextXAlignment=Enum.TextXAlignment.Left; b.AutoButtonColor=true; b.Parent=content
+ local p=Instance.new("UIPadding",b); p.PaddingLeft=UDim.new(0,11); Instance.new("UICorner",b).CornerRadius=UDim.new(0,7)
+ if sub then local s=Instance.new("TextLabel"); s.Size=UDim2.new(0,130,1,0); s.Position=UDim2.new(1,-136,0,0); s.BackgroundTransparency=1; s.Text=sub; s.TextColor3=Color3.fromRGB(145,145,158); s.Font=Enum.Font.Gotham; s.TextSize=10; s.TextXAlignment=Enum.TextXAlignment.Right; s.Parent=b end
+ b.MouseButton1Click:Connect(callback); return b
+end
+local function show(tab)
+ clearContent()
+ if tab=="Shaders" then
+  addLabel("SHADERS  •  20 VISUAL PRESETS")
+  for _,p in ipairs(shaders) do addButton(p[1],function() applyShader(p) end,"APPLY") end
+ elseif tab=="Fog" then
+  addLabel("FOG  •  20 PRESETS + RAINBOW")
+  for _,p in ipairs(fogs) do addButton(p[1],function() applyFog(p) end,"APPLY") end
+  addButton("Rainbow Fog",rainbowFog,"ANIMATED")
+ elseif tab=="CC" then
+  addLabel("COLOR CORRECTION  •  5 PRESETS")
+  for _,p in ipairs(corrections) do addButton(p[1],function() applyCC(p) end,"APPLY") end
+ elseif tab=="Character" then
+  addLabel("CHARACTER LIBRARY  •  INCLUDED IN THIS PACK")
+  for _,name in ipairs({"Tung Tung Sahur","ОЗК / Hazmat"}) do
+   local id=MODEL_IDS[name]
+   addButton(name,function()
+    if not id then addLabel(name..": нужен Roblox Asset ID. GLB напрямую не загружается."); return end
+    local ok,objects=pcall(function() return game:GetObjects("rbxassetid://"..tostring(id)) end)
+    if ok and objects and objects[1] then addLabel("Loaded asset locally: "..name.." (preview/spawn setup may depend on game)") else addLabel("Не удалось загрузить модель. Проверь Asset ID и доступ.") end
+   end,id and "LOAD" or "NEEDS ASSET ID")
+  end
+ elseif tab=="Models Weapon" then
+  addLabel("WEAPON LIBRARY  •  INCLUDED IN THIS PACK")
+  for _,name in ipairs({"AWP","AK-47"}) do
+   local id=MODEL_IDS[name]
+   addButton(name,function()
+    if not id then addLabel(name..": нужен Roblox Asset ID. GLB напрямую не загружается."); return end
+    local ok,objects=pcall(function() return game:GetObjects("rbxassetid://"..tostring(id)) end)
+    if ok and objects and objects[1] then addLabel("Loaded asset locally: "..name.." (equip/preview depends on game)") else addLabel("Не удалось загрузить модель. Проверь Asset ID и доступ.") end
+   end,id and "LOAD" or "NEEDS ASSET ID")
+  end
+ end
+ addButton("Reset visual effects",resetEffects,"RESET")
+end
+local tabNames={"Shaders","Fog","CC","Character","Models Weapon"}
+for _,name in ipairs(tabNames) do
+ local b=Instance.new("TextButton"); b.Size=UDim2.fromOffset(name=="Models Weapon" and 112 or 75,30); b.BackgroundColor3=Color3.fromRGB(42,42,52); b.BorderSizePixel=0; b.Text=name; b.TextColor3=Color3.new(1,1,1); b.Font=Enum.Font.Gotham; b.TextSize=11; b.Parent=tabs; Instance.new("UICorner",b).CornerRadius=UDim.new(0,6); b.MouseButton1Click:Connect(function() show(name) end)
+end
+show("Shaders")
