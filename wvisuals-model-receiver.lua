@@ -1,97 +1,12 @@
--- wvisuals v1 | Local GLB Receiver | Mobile Edition
--- Arceus X Neo / Roblox client. Reads a local GLB file and attempts runtime mesh creation.
--- Supports GLB 2.0, embedded BIN, triangle primitives, POSITION float32, optional indices.
--- Deliberate mobile limits: 8,000 triangles total by default. Materials, textures, skins,
--- morph targets, sparse accessors, external buffers and node transforms are not imported.
-
+-- wvisuals v1 | GLB Receiver API | loaded by the main menu
+-- Returns an API table; does not create a second GUI.
 local Players = game:GetService("Players")
 local AssetService = game:GetService("AssetService")
 local HttpService = game:GetService("HttpService")
 local Workspace = game:GetService("Workspace")
-
 local MAX_TRIANGLES = 8000
 local TARGET_HEIGHT = 5
-local GUI_NAME = "WVisualsGLBReceiver"
-
 local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
-local old = playerGui:FindFirstChild(GUI_NAME)
-if old then old:Destroy() end
-
-local gui = Instance.new("ScreenGui")
-gui.Name = GUI_NAME
-gui.ResetOnSpawn = false
-pcall(function() gui.Parent = game:GetService("CoreGui") end)
-if not gui.Parent then gui.Parent = playerGui end
-
-local frame = Instance.new("Frame")
-frame.Size = UDim2.fromOffset(330, 230)
-frame.Position = UDim2.new(0.5, -165, 0.5, -115)
-frame.BackgroundColor3 = Color3.fromRGB(14, 15, 19)
-frame.BorderSizePixel = 0
-frame.Parent = gui
-Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 12)
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -20, 0, 30)
-title.Position = UDim2.fromOffset(10, 8)
-title.BackgroundTransparency = 1
-title.Font = Enum.Font.GothamBold
-title.TextSize = 16
-title.TextColor3 = Color3.fromRGB(245,245,250)
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Text = "wvisuals • GLB Receiver"
-title.Parent = frame
-
-local pathBox = Instance.new("TextBox")
-pathBox.Size = UDim2.new(1, -20, 0, 36)
-pathBox.Position = UDim2.fromOffset(10, 48)
-pathBox.BackgroundColor3 = Color3.fromRGB(29,30,37)
-pathBox.TextColor3 = Color3.fromRGB(240,240,245)
-pathBox.PlaceholderColor3 = Color3.fromRGB(145,148,160)
-pathBox.PlaceholderText = "Путь к файлу, например csgo_awp.glb"
-pathBox.Text = "worker-in-hazmat-suit.glb"
-pathBox.ClearTextOnFocus = false
-pathBox.Font = Enum.Font.Gotham
-pathBox.TextSize = 12
-pathBox.Parent = frame
-Instance.new("UICorner", pathBox).CornerRadius = UDim.new(0, 8)
-
-local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -20, 0, 58)
-status.Position = UDim2.fromOffset(10, 91)
-status.BackgroundTransparency = 1
-status.Font = Enum.Font.Gotham
-status.TextSize = 11
-status.TextWrapped = true
-status.TextYAlignment = Enum.TextYAlignment.Top
-status.TextXAlignment = Enum.TextXAlignment.Left
-status.TextColor3 = Color3.fromRGB(180,185,198)
-status.Text = "Файл должен лежать в файловой системе executor. Сначала запусти wvisuals-glb-loader.lua."
-status.Parent = frame
-
-local importButton = Instance.new("TextButton")
-importButton.Size = UDim2.new(1, -20, 0, 38)
-importButton.Position = UDim2.fromOffset(10, 158)
-importButton.BackgroundColor3 = Color3.fromRGB(90, 75, 220)
-importButton.TextColor3 = Color3.new(1,1,1)
-importButton.Font = Enum.Font.GothamBold
-importButton.TextSize = 13
-importButton.Text = "IMPORT GLB TO WORKSPACE"
-importButton.Parent = frame
-Instance.new("UICorner", importButton).CornerRadius = UDim.new(0, 8)
-
-local closeButton = Instance.new("TextButton")
-closeButton.Size = UDim2.fromOffset(26, 26)
-closeButton.Position = UDim2.new(1, -34, 0, 8)
-closeButton.BackgroundColor3 = Color3.fromRGB(42,43,52)
-closeButton.TextColor3 = Color3.new(1,1,1)
-closeButton.Text = "×"
-closeButton.Font = Enum.Font.GothamBold
-closeButton.TextSize = 18
-closeButton.Parent = frame
-Instance.new("UICorner", closeButton).CornerRadius = UDim.new(0, 7)
-closeButton.MouseButton1Click:Connect(function() gui:Destroy() end)
 
 local function readU32(b, p) return buffer.readu32(b, p) end
 local function readU16(b, p) return buffer.readu16(b, p) end
@@ -242,24 +157,17 @@ local function importFile(path)
     return model, totalTriangles, totalParts
 end
 
-importButton.MouseButton1Click:Connect(function()
-    importButton.Active = false
-    importButton.Text = "IMPORTING..."
-    status.TextColor3 = Color3.fromRGB(235,195,110)
-    status.Text = "Чтение GLB и создание геометрии..."
-    task.spawn(function()
-        local ok, result, triangles, parts = pcall(importFile, pathBox.Text)
-        if ok then
-            status.TextColor3 = Color3.fromRGB(120,220,150)
-            status.Text = "Готово: " .. tostring(triangles) .. " треугольников, " .. tostring(parts) .. " MeshPart. Если модель не видна — проверь поддержку EditableMesh executor'ом."
-            importButton.Text = "IMPORTED"
-        else
-            status.TextColor3 = Color3.fromRGB(240,125,125)
-            status.Text = "Ошибка: " .. tostring(result)
-            importButton.Text = "RETRY IMPORT"
-        end
-        importButton.Active = true
-    end)
-end)
-
-print("[wvisuals] GLB Receiver Mobile Edition loaded.")
+local API = {}
+function API.Import(path)
+    local model, triangles, parts = importFile(path)
+    return true, model, triangles, parts
+end
+function API.CanImport()
+    return type(readfile) == "function"
+        and type(buffer) == "table"
+        and type(AssetService.CreateEditableMesh) == "function"
+        and type(AssetService.CreateMeshPartAsync) == "function"
+        and type(Content) == "table"
+        and type(Content.fromObject) == "function"
+end
+return API
