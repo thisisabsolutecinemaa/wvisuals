@@ -82,6 +82,34 @@ local function inspectLocalGLB(filename)
     end
     return true, "НАЙДЕН: " .. path .. " (" .. tostring(#bytes) .. " байт). Импорт геометрии GLB напрямую в Roblox всё равно не поддерживается."
 end
+local ASSET_BASE_URL = "https://raw.githubusercontent.com/thisisabsolutecinemaa/wvisuals/main/"
+local function installLocalGLBs()
+    if type(writefile) ~= "function" then
+        return false, "Установка недоступна: Arceus X не предоставляет writefile."
+    end
+    local installed, failed = 0, {}
+    for name, filename in pairs(MODEL_FILES) do
+        local url = ASSET_BASE_URL .. filename
+        local ok, bytes = pcall(function()
+            return game:HttpGet(url)
+        end)
+        if ok and type(bytes) == "string" and #bytes >= 12 and bytes:sub(1,4) == "glTF" then
+            local writeOK = pcall(writefile, filename, bytes)
+            if writeOK then
+                installed = installed + 1
+            else
+                table.insert(failed, filename .. " (ошибка записи)")
+            end
+        else
+            table.insert(failed, filename .. " (ошибка загрузки/проверки)")
+        end
+    end
+    if #failed == 0 then
+        return true, "Установлено GLB-файлов: " .. tostring(installed) .. ". Они сохранены в файловой папке executor."
+    end
+    return installed > 0, "Установлено: " .. tostring(installed) .. "/4. Не удалось: " .. table.concat(failed, ", ")
+end
+
 local function spawnRobloxAsset(name, assetId)
     if not assetId then return false, "Для " .. name .. " не задан Roblox Asset ID." end
     local ok, objects = pcall(function()
@@ -236,6 +264,10 @@ local function show(tab)
   for _,p in ipairs(corrections) do addButton(p[1],function() applyCC(p) end,"APPLY") end
  elseif tab=="Character" then
   addLabel("CHARACTER LIBRARY  •  INCLUDED IN THIS PACK")
+  addButton("Install all GLB files",function()
+   local ok, message = installLocalGLBs()
+   addLabel(message)
+  end,"DOWNLOAD 4 FILES")
   for _,name in ipairs({"Tung Tung Sahur","ОЗК / Hazmat"}) do
    local id, filename = MODEL_IDS[name], MODEL_FILES[name]
    addButton(name,function()
@@ -251,6 +283,10 @@ local function show(tab)
   end
  elseif tab=="Models Weapon" then
   addLabel("WEAPON LIBRARY  •  INCLUDED IN THIS PACK")
+  addButton("Install all GLB files",function()
+   local ok, message = installLocalGLBs()
+   addLabel(message)
+  end,"DOWNLOAD 4 FILES")
   for _,name in ipairs({"AWP","AK-47"}) do
    local id, filename = MODEL_IDS[name], MODEL_FILES[name]
    addButton(name,function()
