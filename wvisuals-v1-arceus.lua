@@ -10,8 +10,13 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 local GUI_NAME = "WVisualsV1_Arceus"
-local old = playerGui:FindFirstChild(GUI_NAME)
-if old then old:Destroy() end
+-- Clear stale menu copies from both possible parents.
+for _, container in ipairs({playerGui, game:GetService("CoreGui")}) do
+    pcall(function()
+        local old = container:FindFirstChild(GUI_NAME)
+        if old then old:Destroy() end
+    end)
+end
 
 -- Local GLB assets are downloaded automatically; receiver API is fetched once by the menu.
 local MODEL_FILES = {
@@ -94,7 +99,7 @@ local function inspectLocalGLB(filename)
     if #bytes < 12 or bytes:sub(1,4) ~= "glTF" then
         return false, "Файл обнаружен, но это не корректный GLB: " .. path
     end
-    return true, "НАЙДЕН: " .. path .. " (" .. tostring(#bytes) .. " байт). Импорт геометрии GLB напрямую в Roblox всё равно не поддерживается."
+    return true, "НАЙДЕН: " .. path .. " (" .. tostring(#bytes) .. " байт).", path
 end
 local ASSET_BASE_URL = "https://raw.githubusercontent.com/thisisabsolutecinemaa/wvisuals/main/"
 local function installLocalGLBs()
@@ -228,11 +233,11 @@ gui.Name,gui.ResetOnSpawn,gui.ZIndexBehavior = GUI_NAME,false,Enum.ZIndexBehavio
 pcall(function() gui.Parent = game:GetService("CoreGui") end)
 if not gui.Parent then gui.Parent = playerGui end
 local main = Instance.new("Frame")
-main.Name="Main"; main.Size=UDim2.fromOffset(300,360); main.Position=UDim2.new(0,12,0.5,-180)
+main.Name="Main"; main.Size=UDim2.fromOffset(260,315); main.Position=UDim2.new(0,8,0.5,-157)
 main.BackgroundColor3=Color3.fromRGB(13,13,16); main.BorderSizePixel=0; main.Parent=gui
 Instance.new("UICorner",main).CornerRadius=UDim.new(0,12)
 local outline=Instance.new("UIStroke",main); outline.Color=Color3.fromRGB(62,62,72); outline.Thickness=1
-local top=Instance.new("Frame"); top.Size=UDim2.new(1,0,0,42); top.BackgroundTransparency=1; top.Parent=main
+local top=Instance.new("Frame"); top.Size=UDim2.new(1,0,0,38); top.BackgroundTransparency=1; top.Parent=main
 local title=Instance.new("TextLabel"); title.Size=UDim2.new(1,-55,1,0); title.Position=UDim2.fromOffset(14,0); title.BackgroundTransparency=1
  title.Text="wvisuals v1"; title.TextColor3=Color3.new(1,1,1); title.Font=Enum.Font.GothamBold; title.TextSize=19; title.TextXAlignment=Enum.TextXAlignment.Left; title.Parent=top
 local close=Instance.new("TextButton"); close.Size=UDim2.fromOffset(32,30); close.Position=UDim2.new(1,-40,0,8); close.Text="×"; close.TextSize=22; close.Font=Enum.Font.Gotham; close.TextColor3=Color3.new(1,1,1); close.BackgroundColor3=Color3.fromRGB(45,45,54); close.Parent=top; Instance.new("UICorner",close).CornerRadius=UDim.new(0,7)
@@ -256,9 +261,9 @@ UserInputService.InputEnded:Connect(function(input)
  end
 end)
 
-local tabs=Instance.new("ScrollingFrame"); tabs.Size=UDim2.new(1,-18,0,32); tabs.Position=UDim2.fromOffset(9,46); tabs.BackgroundTransparency=1; tabs.BorderSizePixel=0; tabs.ScrollBarThickness=2; tabs.ScrollingDirection=Enum.ScrollingDirection.X; tabs.CanvasSize=UDim2.new(0,520,0,0); tabs.Parent=main
+local tabs=Instance.new("ScrollingFrame"); tabs.Size=UDim2.new(1,-16,0,30); tabs.Position=UDim2.fromOffset(8,40); tabs.BackgroundTransparency=1; tabs.BorderSizePixel=0; tabs.ScrollBarThickness=2; tabs.ScrollingDirection=Enum.ScrollingDirection.X; tabs.CanvasSize=UDim2.new(0,520,0,0); tabs.Parent=main
 local tabLayout=Instance.new("UIListLayout",tabs); tabLayout.FillDirection=Enum.FillDirection.Horizontal; tabLayout.Padding=UDim.new(0,5)
-local content=Instance.new("ScrollingFrame"); content.Size=UDim2.new(1,-18,1,-86); content.Position=UDim2.fromOffset(9,82); content.BackgroundColor3=Color3.fromRGB(21,21,26); content.BorderSizePixel=0; content.ScrollBarThickness=4; content.AutomaticCanvasSize=Enum.AutomaticSize.Y; content.CanvasSize=UDim2.new(); content.Parent=main
+local content=Instance.new("ScrollingFrame"); content.Size=UDim2.new(1,-16,1,-76); content.Position=UDim2.fromOffset(8,74); content.BackgroundColor3=Color3.fromRGB(21,21,26); content.BorderSizePixel=0; content.ScrollBarThickness=4; content.AutomaticCanvasSize=Enum.AutomaticSize.Y; content.CanvasSize=UDim2.new(); content.Parent=main
 Instance.new("UICorner",content).CornerRadius=UDim.new(0,8)
 local padding=Instance.new("UIPadding",content); padding.PaddingTop=UDim.new(0,8); padding.PaddingLeft=UDim.new(0,8); padding.PaddingRight=UDim.new(0,8); padding.PaddingBottom=UDim.new(0,8)
 local layout=Instance.new("UIListLayout",content); layout.Padding=UDim.new(0,6); layout.SortOrder=Enum.SortOrder.LayoutOrder
@@ -295,16 +300,18 @@ local function show(tab)
    addButton("IMPORT  •  "..name,function()
     local loaded, loadErr = loadGLBReceiver()
     if not loaded then addLabel("Receiver error: "..tostring(loadErr)); return end
-    local ok, result, triangles, parts = pcall(function()
-      local fileOK, fileBytes = pcall(readfile, filename)
-      if not fileOK or type(fileBytes) ~= "string" or fileBytes:sub(1,4) ~= "glTF" then
-        local installed, message = installLocalGLBs()
-        if not installed then error(message) end
+    local ok, imported, model, triangles, parts = pcall(function()
+      local found, message, actualPath = inspectLocalGLB(filename)
+      if not found then
+        local installed, installMessage = installLocalGLBs()
+        if not installed then error(tostring(message) .. " | " .. tostring(installMessage)) end
+        found, message, actualPath = inspectLocalGLB(filename)
       end
-      return GLBReceiver.Import(filename)
+      if not found or not actualPath then error(message or "GLB file path not resolved") end
+      return GLBReceiver.Import(actualPath)
     end)
-    if ok then addLabel("Imported "..name..": "..tostring(triangles).." triangles / "..tostring(parts).." MeshPart(s).")
-    else addLabel("GLB import failed: "..tostring(result)) end
+    if ok and imported and model then addLabel("Imported "..name..": "..tostring(triangles).." triangles / "..tostring(parts).." MeshPart(s).")
+    else addLabel("GLB import failed: "..tostring(ok and model or imported)) end
    end,"LOCAL GLB")
   end
  elseif tab=="Models Weapon" then
@@ -318,19 +325,18 @@ local function show(tab)
    addButton("IMPORT  •  "..name,function()
     local loaded, loadErr = loadGLBReceiver()
     if not loaded then addLabel("Receiver error: "..tostring(loadErr)); return end
-    local ok, result, triangles, parts = pcall(function()
-      if type(isfile) == "function" then
-        local exists = false
-        pcall(function() exists = isfile(filename) end)
-        if not exists then
-          local installed, message = installLocalGLBs()
-          if not installed then error(message) end
-        end
+    local ok, imported, model, triangles, parts = pcall(function()
+      local found, message, actualPath = inspectLocalGLB(filename)
+      if not found then
+        local installed, installMessage = installLocalGLBs()
+        if not installed then error(tostring(message) .. " | " .. tostring(installMessage)) end
+        found, message, actualPath = inspectLocalGLB(filename)
       end
-      return GLBReceiver.Import(filename)
+      if not found or not actualPath then error(message or "GLB file path not resolved") end
+      return GLBReceiver.Import(actualPath)
     end)
-    if ok then addLabel("Imported "..name..": "..tostring(triangles).." triangles / "..tostring(parts).." MeshPart(s).")
-    else addLabel("GLB import failed: "..tostring(result)) end
+    if ok and imported and model then addLabel("Imported "..name..": "..tostring(triangles).." triangles / "..tostring(parts).." MeshPart(s).")
+    else addLabel("GLB import failed: "..tostring(ok and model or imported)) end
    end,"LOCAL GLB")
   end
  end
