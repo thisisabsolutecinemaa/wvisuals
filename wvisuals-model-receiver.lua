@@ -4,7 +4,8 @@ local Players = game:GetService("Players")
 local AssetService = game:GetService("AssetService")
 local HttpService = game:GetService("HttpService")
 local Workspace = game:GetService("Workspace")
-local MAX_TRIANGLES = 8000
+local MAX_TOTAL_TRIANGLES = 50000
+local MAX_TRIANGLES_PER_MESH = 20000
 local TARGET_HEIGHT = 5
 local player = Players.LocalPlayer
 
@@ -103,54 +104,62 @@ local function importFile(path)
             local triangleCount = math.floor(indexCount / 3)
             if triangleCount <= 0 then continue end
 
-            local remaining = MAX_TRIANGLES - totalTriangles
+            local remaining = MAX_TOTAL_TRIANGLES - totalTriangles
             if remaining <= 0 then break end
             local takeTriangles = math.min(triangleCount, remaining)
-            local meshData = AssetService:CreateEditableMesh()
-            if not meshData then error("Roblox отказал в EditableMesh: лимит памяти или API недоступен.") end
 
-            local vertexIds = {}
+            -- Compute one shared bounding box so split chunks keep identical scale and alignment.
             local primitiveMin = Vector3.new(math.huge,math.huge,math.huge)
             local primitiveMax = Vector3.new(-math.huge,-math.huge,-math.huge)
             for tri = 0, takeTriangles - 1 do
-                local ids = {}
                 for corner = 0, 2 do
                     local sourceIndex = indexAccessor and getIndex(doc, bin, indexAccessor, tri * 3 + corner) or (tri * 3 + corner)
                     local p = accessorPosition(doc, bin, posIndex, sourceIndex)
                     primitiveMin = Vector3.new(math.min(primitiveMin.X,p.X),math.min(primitiveMin.Y,p.Y),math.min(primitiveMin.Z,p.Z))
                     primitiveMax = Vector3.new(math.max(primitiveMax.X,p.X),math.max(primitiveMax.Y,p.Y),math.max(primitiveMax.Z,p.Z))
-                    ids[corner + 1] = meshData:AddVertex(p)
-                    vertexIds[#vertexIds + 1] = ids[corner + 1]
                 end
-                -- Z is flipped for GLTF-to-Roblox handedness, so reverse triangle winding.
-                meshData:AddTriangle(ids[1], ids[3], ids[2])
             end
-
             local extent = primitiveMax - primitiveMin
             local largest = math.max(extent.X, extent.Y, extent.Z)
             local scale = largest > 0 and (TARGET_HEIGHT / largest) or 1
             local center = (primitiveMin + primitiveMax) * 0.5
-            -- Normalize and center this primitive to a mobile-friendly size.
-            for _, vertexId in ipairs(vertexIds) do
-                meshData:SetPosition(vertexId, (meshData:GetPosition(vertexId) - center) * scale)
-            end
 
-            local meshPart = AssetService:CreateMeshPartAsync(Content.fromObject(meshData), {
-                CollisionFidelity = Enum.CollisionFidelity.Box,
-                RenderFidelity = Enum.RenderFidelity.Performance
-            })
-            meshPart.Name = "GLB_Mesh_" .. tostring(totalParts + 1)
-            meshPart.Anchored = true
-            meshPart.CanCollide = false
-            meshPart.CFrame = targetCFrame
-            meshPart.Parent = model
-            totalTriangles += takeTriangles
-            totalParts += 1
+            -- EditableMesh has a per-mesh triangle ceiling; split large primitives into chunks.
+            local chunkStart = 0
+            while chunkStart < takeTriangles do
+                local chunkTriangles = math.min(MAX_TRIANGLES_PER_MESH, takeTriangles - chunkStart)
+                local meshData = AssetService:CreateEditableMesh()
+                if not meshData then
+                    error("Roblox отказал в EditableMesh: лимит памяти/API. Уже создано треугольников: " .. tostring(totalTriangles))
+                end
+                for tri = chunkStart, chunkStart + chunkTriangles - 1 do
+                    local ids = {}
+                    for corner = 0, 2 do
+                        local sourceIndex = indexAccessor and getIndex(doc, bin, indexAccessor, tri * 3 + corner) or (tri * 3 + corner)
+                        local p = (accessorPosition(doc, bin, posIndex, sourceIndex) - center) * scale
+                        ids[corner + 1] = meshData:AddVertex(p)
+                    end
+                    meshData:AddTriangle(ids[1], ids[3], ids[2])
+                end
+
+                local meshPart = AssetService:CreateMeshPartAsync(Content.fromObject(meshData), {
+                    CollisionFidelity = Enum.CollisionFidelity.Box,
+                    RenderFidelity = Enum.RenderFidelity.Performance
+                })
+                meshPart.Name = "GLB_Mesh_" .. tostring(totalParts + 1)
+                meshPart.Anchored = true
+                meshPart.CanCollide = false
+                meshPart.CFrame = targetCFrame
+                meshPart.Parent = model
+                totalTriangles += chunkTriangles
+                totalParts += 1
+                chunkStart += chunkTriangles
+            end
             minV = Vector3.new(math.min(minV.X,primitiveMin.X),math.min(minV.Y,primitiveMin.Y),math.min(minV.Z,primitiveMin.Z))
             maxV = Vector3.new(math.max(maxV.X,primitiveMax.X),math.max(maxV.Y,primitiveMax.Y),math.max(maxV.Z,primitiveMax.Z))
-            if totalTriangles >= MAX_TRIANGLES then break end
+            if totalTriangles >= MAX_TOTAL_TRIANGLES then break end
         end
-        if totalTriangles >= MAX_TRIANGLES then break end
+        if totalTriangles >= MAX_TOTAL_TRIANGLES then break end
     end
 
     if totalParts == 0 then model:Destroy(); error("Не найдено подходящей треугольной геометрии.") end
