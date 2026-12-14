@@ -1,7 +1,6 @@
 -- wvisuals v1 | Arceus X Neo | client-side visual menu
 -- Standalone: no Roblox Studio folders, ModuleScripts, or ReplicatedStorage setup.
--- GLB files cannot be loaded directly by Roblox Luau. Add Roblox model asset IDs
--- to MODEL_IDS after importing the GLBs into Roblox.
+-- GLB receiver is loaded automatically by this menu. Local import requires executor/API support.
 
 local Players = game:GetService("Players")
 local Lighting = game:GetService("Lighting")
@@ -14,9 +13,7 @@ local GUI_NAME = "WVisualsV1_Arceus"
 local old = playerGui:FindFirstChild(GUI_NAME)
 if old then old:Destroy() end
 
--- Local GLB files are detected when the executor exposes readfile/isfile.
--- Roblox does NOT expose a runtime API that converts arbitrary GLB bytes into MeshParts.
--- To spawn a Roblox-uploaded model locally, fill in its asset ID below.
+-- Local GLB assets are downloaded automatically; receiver API is fetched once by the menu.
 local MODEL_FILES = {
     ["Tung Tung Sahur"] = "tung_tung_tung_sahur.glb",
     ["ОЗК / Hazmat"] = "worker-in-hazmat-suit.glb",
@@ -29,6 +26,23 @@ local MODEL_IDS = {
     ["AWP"] = nil,
     ["AK-47"] = nil,
 }
+local RECEIVER_URL = "https://raw.githubusercontent.com/thisisabsolutecinemaa/wvisuals/main/wvisuals-model-receiver.lua"
+local GLBReceiver
+local function loadGLBReceiver()
+    if GLBReceiver then return true end
+    local ok, result = pcall(function()
+        local source = game:HttpGet(RECEIVER_URL)
+        local chunk = loadstring(source)
+        if type(chunk) ~= "function" then error("Receiver compile failed") end
+        return chunk()
+    end)
+    if ok and type(result) == "table" and type(result.Import) == "function" then
+        GLBReceiver = result
+        return true
+    end
+    return false, tostring(result)
+end
+
 local function findLocalFile(filename)
     local target = string.lower(filename)
     local seen, queue = {}, {""}
@@ -269,17 +283,24 @@ local function show(tab)
    addLabel(message)
   end,"DOWNLOAD 4 FILES")
   for _,name in ipairs({"Tung Tung Sahur","ОЗК / Hazmat"}) do
-   local id, filename = MODEL_IDS[name], MODEL_FILES[name]
-   addButton(name,function()
-    local found, message = inspectLocalGLB(filename)
-    addLabel(message)
-    if id then
-      addButton("Spawn Roblox asset: "..name,function()
-       local success, result = spawnRobloxAsset(name,id)
-       addLabel(result)
-      end,"ASSET ID")
-    end
-   end,"CHECK LOCAL GLB")
+   local filename = MODEL_FILES[name]
+   addButton("IMPORT  •  "..name,function()
+    local loaded, loadErr = loadGLBReceiver()
+    if not loaded then addLabel("Receiver error: "..tostring(loadErr)); return end
+    local ok, result, triangles, parts = pcall(function()
+      if type(isfile) == "function" then
+        local exists = false
+        pcall(function() exists = isfile(filename) end)
+        if not exists then
+          local installed, message = installLocalGLBs()
+          if not installed then error(message) end
+        end
+      end
+      return GLBReceiver.Import(filename)
+    end)
+    if ok then addLabel("Imported "..name..": "..tostring(triangles).." triangles / "..tostring(parts).." MeshPart(s).")
+    else addLabel("GLB import failed: "..tostring(result)) end
+   end,"LOCAL GLB")
   end
  elseif tab=="Models Weapon" then
   addLabel("WEAPON LIBRARY  •  INCLUDED IN THIS PACK")
@@ -288,17 +309,24 @@ local function show(tab)
    addLabel(message)
   end,"DOWNLOAD 4 FILES")
   for _,name in ipairs({"AWP","AK-47"}) do
-   local id, filename = MODEL_IDS[name], MODEL_FILES[name]
-   addButton(name,function()
-    local found, message = inspectLocalGLB(filename)
-    addLabel(message)
-    if id then
-      addButton("Spawn Roblox asset: "..name,function()
-       local success, result = spawnRobloxAsset(name,id)
-       addLabel(result)
-      end,"ASSET ID")
-    end
-   end,"CHECK LOCAL GLB")
+   local filename = MODEL_FILES[name]
+   addButton("IMPORT  •  "..name,function()
+    local loaded, loadErr = loadGLBReceiver()
+    if not loaded then addLabel("Receiver error: "..tostring(loadErr)); return end
+    local ok, result, triangles, parts = pcall(function()
+      if type(isfile) == "function" then
+        local exists = false
+        pcall(function() exists = isfile(filename) end)
+        if not exists then
+          local installed, message = installLocalGLBs()
+          if not installed then error(message) end
+        end
+      end
+      return GLBReceiver.Import(filename)
+    end)
+    if ok then addLabel("Imported "..name..": "..tostring(triangles).." triangles / "..tostring(parts).." MeshPart(s).")
+    else addLabel("GLB import failed: "..tostring(result)) end
+   end,"LOCAL GLB")
   end
  end
  addButton("Reset visual effects",resetEffects,"RESET")
@@ -307,4 +335,9 @@ local tabNames={"Shaders","Fog","CC","Character","Models Weapon"}
 for _,name in ipairs(tabNames) do
  local b=Instance.new("TextButton"); b.Size=UDim2.fromOffset(name=="Models Weapon" and 112 or 75,30); b.BackgroundColor3=Color3.fromRGB(42,42,52); b.BorderSizePixel=0; b.Text=name; b.TextColor3=Color3.new(1,1,1); b.Font=Enum.Font.Gotham; b.TextSize=11; b.Parent=tabs; Instance.new("UICorner",b).CornerRadius=UDim.new(0,6); b.MouseButton1Click:Connect(function() show(name) end)
 end
+-- Receiver is prepared once; GLB files download only when the user imports one.
+task.spawn(function()
+    local ok, err = loadGLBReceiver()
+    if not ok then warn("[wvisuals] GLB receiver unavailable: " .. tostring(err)) end
+end)
 show("Shaders")
