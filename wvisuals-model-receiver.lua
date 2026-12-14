@@ -104,6 +104,17 @@ local function importFile(path)
             local triangleCount = math.floor(indexCount / 3)
             if triangleCount <= 0 then continue end
 
+            local material = primitive.material ~= nil and doc.materials and doc.materials[primitive.material + 1] or nil
+            local pbr = material and material.pbrMetallicRoughness
+            local factor = pbr and pbr.baseColorFactor or {1,1,1,1}
+            local tint = Color3.new(
+                math.clamp(tonumber(factor[1]) or 1, 0, 1),
+                math.clamp(tonumber(factor[2]) or 1, 0, 1),
+                math.clamp(tonumber(factor[3]) or 1, 0, 1)
+            )
+            local alpha = math.clamp(tonumber(factor[4]) or 1, 0, 1)
+            local hasImageTexture = pbr and pbr.baseColorTexture ~= nil
+
             local remaining = MAX_TOTAL_TRIANGLES - totalTriangles
             if remaining <= 0 then break end
             local takeTriangles = math.min(triangleCount, remaining)
@@ -139,7 +150,10 @@ local function importFile(path)
                         local p = (accessorPosition(doc, bin, posIndex, sourceIndex) - center) * scale
                         ids[corner + 1] = meshData:AddVertex(p)
                     end
-                    meshData:AddTriangle(ids[1], ids[3], ids[2])
+                    local faceId = meshData:AddTriangle(ids[1], ids[3], ids[2])
+                    -- Preserve glTF material baseColorFactor as real vertex colors.
+                    local colorId = meshData:AddColor(tint, alpha)
+                    meshData:SetFaceColors(faceId, {colorId, colorId, colorId})
                 end
 
                 local meshPart = AssetService:CreateMeshPartAsync(Content.fromObject(meshData), {
@@ -170,6 +184,9 @@ local API = {}
 function API.Import(path)
     local model, triangles, parts = importFile(path)
     return true, model, triangles, parts
+end
+function API.GetLimits()
+    return { totalTriangles = MAX_TOTAL_TRIANGLES, trianglesPerMesh = MAX_TRIANGLES_PER_MESH }
 end
 function API.CanImport()
     return type(readfile) == "function"
