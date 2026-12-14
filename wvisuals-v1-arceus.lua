@@ -14,14 +14,57 @@ local GUI_NAME = "WVisualsV1_Arceus"
 local old = playerGui:FindFirstChild(GUI_NAME)
 if old then old:Destroy() end
 
--- Fill in Roblox asset IDs after uploading/importing the GLB models.
--- Example: AWP = 1234567890 (numbers only)
+-- Local GLB files are detected when the executor exposes readfile/isfile.
+-- Roblox does NOT expose a runtime API that converts arbitrary GLB bytes into MeshParts.
+-- To spawn a Roblox-uploaded model locally, fill in its asset ID below.
+local MODEL_FILES = {
+    ["Tung Tung Sahur"] = "tung_tung_tung_sahur.glb",
+    ["ОЗК / Hazmat"] = "worker-in-hazmat-suit.glb",
+    ["AWP"] = "csgo_awp.glb",
+    ["AK-47"] = "ak47.glb",
+}
 local MODEL_IDS = {
     ["Tung Tung Sahur"] = nil,
     ["ОЗК / Hazmat"] = nil,
     ["AWP"] = nil,
     ["AK-47"] = nil,
 }
+local function inspectLocalGLB(filename)
+    if type(isfile) ~= "function" or type(readfile) ~= "function" then
+        return false, "Arceus X не предоставил readfile/isfile для локальных файлов."
+    end
+    local ok, exists = pcall(isfile, filename)
+    if not ok or not exists then
+        return false, "Файл не найден: " .. filename
+    end
+    local readOK, bytes = pcall(readfile, filename)
+    if not readOK or type(bytes) ~= "string" then
+        return false, "Не удалось прочитать: " .. filename
+    end
+    if #bytes < 12 or bytes:sub(1,4) ~= "glTF" then
+        return false, "Файл найден, но заголовок GLB некорректен: " .. filename
+    end
+    return true, "GLB найден (" .. tostring(#bytes) .. " байт), но Roblox не умеет импортировать его геометрию из Luau."
+end
+local function spawnRobloxAsset(name, assetId)
+    if not assetId then return false, "Для " .. name .. " не задан Roblox Asset ID." end
+    local ok, objects = pcall(function()
+        return game:GetObjects("rbxassetid://" .. tostring(assetId))
+    end)
+    if not ok or type(objects) ~= "table" or not objects[1] then
+        return false, "Roblox не разрешил загрузить Asset ID " .. tostring(assetId) .. "."
+    end
+    local model = objects[1]
+    model.Parent = workspace
+    local character = player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if root and model:IsA("Model") then
+        pcall(function() model:PivotTo(root.CFrame * CFrame.new(4,0,-5)) end)
+    elseif root and model:IsA("BasePart") then
+        model.CFrame = root.CFrame * CFrame.new(4,0,-5)
+    end
+    return true, name .. " добавлен локально из Roblox Asset."
+end
 
 local shaders = {
  {"Clean",0,0.05,0.04,0.04,Color3.new(1,1,1)}, {"Cinematic",-0.02,0.18,-0.08,0.18,Color3.new(1,1,1)},
@@ -158,22 +201,32 @@ local function show(tab)
  elseif tab=="Character" then
   addLabel("CHARACTER LIBRARY  •  INCLUDED IN THIS PACK")
   for _,name in ipairs({"Tung Tung Sahur","ОЗК / Hazmat"}) do
-   local id=MODEL_IDS[name]
+   local id, filename = MODEL_IDS[name], MODEL_FILES[name]
    addButton(name,function()
-    if not id then addLabel(name..": нужен Roblox Asset ID. GLB напрямую не загружается."); return end
-    local ok,objects=pcall(function() return game:GetObjects("rbxassetid://"..tostring(id)) end)
-    if ok and objects and objects[1] then addLabel("Loaded asset locally: "..name.." (preview/spawn setup may depend on game)") else addLabel("Не удалось загрузить модель. Проверь Asset ID и доступ.") end
-   end,id and "LOAD" or "NEEDS ASSET ID")
+    local found, message = inspectLocalGLB(filename)
+    addLabel(message)
+    if id then
+      addButton("Spawn Roblox asset: "..name,function()
+       local success, result = spawnRobloxAsset(name,id)
+       addLabel(result)
+      end,"ASSET ID")
+    end
+   end,"CHECK LOCAL GLB")
   end
  elseif tab=="Models Weapon" then
   addLabel("WEAPON LIBRARY  •  INCLUDED IN THIS PACK")
   for _,name in ipairs({"AWP","AK-47"}) do
-   local id=MODEL_IDS[name]
+   local id, filename = MODEL_IDS[name], MODEL_FILES[name]
    addButton(name,function()
-    if not id then addLabel(name..": нужен Roblox Asset ID. GLB напрямую не загружается."); return end
-    local ok,objects=pcall(function() return game:GetObjects("rbxassetid://"..tostring(id)) end)
-    if ok and objects and objects[1] then addLabel("Loaded asset locally: "..name.." (equip/preview depends on game)") else addLabel("Не удалось загрузить модель. Проверь Asset ID и доступ.") end
-   end,id and "LOAD" or "NEEDS ASSET ID")
+    local found, message = inspectLocalGLB(filename)
+    addLabel(message)
+    if id then
+      addButton("Spawn Roblox asset: "..name,function()
+       local success, result = spawnRobloxAsset(name,id)
+       addLabel(result)
+      end,"ASSET ID")
+    end
+   end,"CHECK LOCAL GLB")
   end
  end
  addButton("Reset visual effects",resetEffects,"RESET")
