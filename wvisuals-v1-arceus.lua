@@ -288,13 +288,10 @@ local function show(tab)
     local loaded, loadErr = loadGLBReceiver()
     if not loaded then addLabel("Receiver error: "..tostring(loadErr)); return end
     local ok, result, triangles, parts = pcall(function()
-      if type(isfile) == "function" then
-        local exists = false
-        pcall(function() exists = isfile(filename) end)
-        if not exists then
-          local installed, message = installLocalGLBs()
-          if not installed then error(message) end
-        end
+      local fileOK, fileBytes = pcall(readfile, filename)
+      if not fileOK or type(fileBytes) ~= "string" or fileBytes:sub(1,4) ~= "glTF" then
+        local installed, message = installLocalGLBs()
+        if not installed then error(message) end
       end
       return GLBReceiver.Import(filename)
     end)
