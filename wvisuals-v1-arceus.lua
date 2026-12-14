@@ -228,29 +228,37 @@ gui.Name,gui.ResetOnSpawn,gui.ZIndexBehavior = GUI_NAME,false,Enum.ZIndexBehavio
 pcall(function() gui.Parent = game:GetService("CoreGui") end)
 if not gui.Parent then gui.Parent = playerGui end
 local main = Instance.new("Frame")
-main.Name="Main"; main.Size=UDim2.fromOffset(365,440); main.Position=UDim2.new(0,18,0.5,-220)
+main.Name="Main"; main.Size=UDim2.fromOffset(300,360); main.Position=UDim2.new(0,12,0.5,-180)
 main.BackgroundColor3=Color3.fromRGB(13,13,16); main.BorderSizePixel=0; main.Parent=gui
 Instance.new("UICorner",main).CornerRadius=UDim.new(0,12)
 local outline=Instance.new("UIStroke",main); outline.Color=Color3.fromRGB(62,62,72); outline.Thickness=1
-local top=Instance.new("Frame"); top.Size=UDim2.new(1,0,0,46); top.BackgroundTransparency=1; top.Parent=main
+local top=Instance.new("Frame"); top.Size=UDim2.new(1,0,0,42); top.BackgroundTransparency=1; top.Parent=main
 local title=Instance.new("TextLabel"); title.Size=UDim2.new(1,-55,1,0); title.Position=UDim2.fromOffset(14,0); title.BackgroundTransparency=1
  title.Text="wvisuals v1"; title.TextColor3=Color3.new(1,1,1); title.Font=Enum.Font.GothamBold; title.TextSize=19; title.TextXAlignment=Enum.TextXAlignment.Left; title.Parent=top
 local close=Instance.new("TextButton"); close.Size=UDim2.fromOffset(32,30); close.Position=UDim2.new(1,-40,0,8); close.Text="×"; close.TextSize=22; close.Font=Enum.Font.Gotham; close.TextColor3=Color3.new(1,1,1); close.BackgroundColor3=Color3.fromRGB(45,45,54); close.Parent=top; Instance.new("UICorner",close).CornerRadius=UDim.new(0,7)
 close.MouseButton1Click:Connect(function() gui:Destroy(); stopRainbow() end)
 -- Drag window on touch or mouse
-local dragging,dragStart,startPos=false,nil,nil
-top.InputBegan:Connect(function(input) if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then dragging=true; dragStart=input.Position; startPos=main.Position end end)
-top.InputChanged:Connect(function(input) if input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch then dragStart=dragStart or input.Position end end)
-UserInputService.InputChanged:Connect(function(input)
- if dragging and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then
-  local delta=input.Position-dragStart; main.Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+delta.X,startPos.Y.Scale,startPos.Y.Offset+delta.Y)
+local dragging, dragInput, dragStart, startPos = false, nil, nil, nil
+top.InputBegan:Connect(function(input)
+ if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+  dragging = true; dragInput = input; dragStart = input.Position; startPos = main.Position
  end
 end)
-UserInputService.InputEnded:Connect(function(input) if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then dragging=false; dragStart=nil end end)
+UserInputService.InputChanged:Connect(function(input)
+ if dragging and (input == dragInput or input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+  local delta = input.Position - dragStart
+  main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+ end
+end)
+UserInputService.InputEnded:Connect(function(input)
+ if input == dragInput or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+  dragging = false; dragInput = nil
+ end
+end)
 
-local tabs=Instance.new("ScrollingFrame"); tabs.Size=UDim2.new(1,-18,0,36); tabs.Position=UDim2.fromOffset(9,49); tabs.BackgroundTransparency=1; tabs.BorderSizePixel=0; tabs.ScrollBarThickness=2; tabs.ScrollingDirection=Enum.ScrollingDirection.X; tabs.CanvasSize=UDim2.new(0,520,0,0); tabs.Parent=main
+local tabs=Instance.new("ScrollingFrame"); tabs.Size=UDim2.new(1,-18,0,32); tabs.Position=UDim2.fromOffset(9,46); tabs.BackgroundTransparency=1; tabs.BorderSizePixel=0; tabs.ScrollBarThickness=2; tabs.ScrollingDirection=Enum.ScrollingDirection.X; tabs.CanvasSize=UDim2.new(0,520,0,0); tabs.Parent=main
 local tabLayout=Instance.new("UIListLayout",tabs); tabLayout.FillDirection=Enum.FillDirection.Horizontal; tabLayout.Padding=UDim.new(0,5)
-local content=Instance.new("ScrollingFrame"); content.Size=UDim2.new(1,-18,1,-96); content.Position=UDim2.fromOffset(9,90); content.BackgroundColor3=Color3.fromRGB(21,21,26); content.BorderSizePixel=0; content.ScrollBarThickness=4; content.AutomaticCanvasSize=Enum.AutomaticSize.Y; content.CanvasSize=UDim2.new(); content.Parent=main
+local content=Instance.new("ScrollingFrame"); content.Size=UDim2.new(1,-18,1,-86); content.Position=UDim2.fromOffset(9,82); content.BackgroundColor3=Color3.fromRGB(21,21,26); content.BorderSizePixel=0; content.ScrollBarThickness=4; content.AutomaticCanvasSize=Enum.AutomaticSize.Y; content.CanvasSize=UDim2.new(); content.Parent=main
 Instance.new("UICorner",content).CornerRadius=UDim.new(0,8)
 local padding=Instance.new("UIPadding",content); padding.PaddingTop=UDim.new(0,8); padding.PaddingLeft=UDim.new(0,8); padding.PaddingRight=UDim.new(0,8); padding.PaddingBottom=UDim.new(0,8)
 local layout=Instance.new("UIListLayout",content); layout.Padding=UDim.new(0,6); layout.SortOrder=Enum.SortOrder.LayoutOrder
@@ -277,7 +285,7 @@ local function show(tab)
   addLabel("COLOR CORRECTION  •  5 PRESETS")
   for _,p in ipairs(corrections) do addButton(p[1],function() applyCC(p) end,"APPLY") end
  elseif tab=="Character" then
-  addLabel("CHARACTER LIBRARY  •  INCLUDED IN THIS PACK")
+  addLabel("CHARACTER LIBRARY • GLB → STATIC OBJECT")
   addButton("Install all GLB files",function()
    local ok, message = installLocalGLBs()
    addLabel(message)
@@ -300,7 +308,7 @@ local function show(tab)
    end,"LOCAL GLB")
   end
  elseif tab=="Models Weapon" then
-  addLabel("WEAPON LIBRARY  •  INCLUDED IN THIS PACK")
+  addLabel("WEAPON LIBRARY • COSMETIC PREVIEW ONLY")
   addButton("Install all GLB files",function()
    local ok, message = installLocalGLBs()
    addLabel(message)
