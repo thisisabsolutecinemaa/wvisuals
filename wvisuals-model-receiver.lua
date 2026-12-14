@@ -168,8 +168,7 @@ local function importFile(path)
     local root = character and character:FindFirstChild("HumanoidRootPart")
     local targetCFrame = root and (root.CFrame * CFrame.new(0, 0, -7)) or CFrame.new(0, 5, 0)
     local model = Instance.new("Model")
-    model.Name = "wvisuals_GL B_" .. path:gsub("[^%w_%-]", "_")
-    model.Name = "wvisuals_GL B"
+    model.Name = "wvisuals_GLB_" .. path:gsub("[^%w_%-]", "_")
     model.Parent = Workspace
 
     local totalTriangles, totalParts = 0, 0
@@ -206,6 +205,7 @@ local function importFile(path)
                     primitiveMin = Vector3.new(math.min(primitiveMin.X,p.X),math.min(primitiveMin.Y,p.Y),math.min(primitiveMin.Z,p.Z))
                     primitiveMax = Vector3.new(math.max(primitiveMax.X,p.X),math.max(primitiveMax.Y,p.Y),math.max(primitiveMax.Z,p.Z))
                     ids[corner + 1] = meshData:AddVertex(p)
+                    vertexIds[#vertexIds + 1] = ids[corner + 1]
                 end
                 -- Z is flipped for GLTF-to-Roblox handedness, so reverse triangle winding.
                 meshData:AddTriangle(ids[1], ids[3], ids[2])
@@ -214,9 +214,10 @@ local function importFile(path)
             local extent = primitiveMax - primitiveMin
             local largest = math.max(extent.X, extent.Y, extent.Z)
             local scale = largest > 0 and (TARGET_HEIGHT / largest) or 1
-            -- Keep each primitive centered around its own bounds.
+            local center = (primitiveMin + primitiveMax) * 0.5
+            -- Normalize and center this primitive to a mobile-friendly size.
             for _, vertexId in ipairs(vertexIds) do
-                meshData:SetPosition(vertexId, meshData:GetPosition(vertexId) * scale)
+                meshData:SetPosition(vertexId, (meshData:GetPosition(vertexId) - center) * scale)
             end
 
             local meshPart = AssetService:CreateMeshPartAsync(Content.fromObject(meshData), {
@@ -226,7 +227,6 @@ local function importFile(path)
             meshPart.Name = "GLB_Mesh_" .. tostring(totalParts + 1)
             meshPart.Anchored = true
             meshPart.CanCollide = false
-            meshPart.Size = Vector3.new(1,1,1)
             meshPart.CFrame = targetCFrame
             meshPart.Parent = model
             totalTriangles += takeTriangles
