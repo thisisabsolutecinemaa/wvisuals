@@ -187,11 +187,10 @@ end
 local function applyFog(p)
     stopRainbow()
     fog.Color, fog.Decay, fog.Density, fog.Haze, fog.Glare = p[2],p[2],p[3],p[4],0
-    fog.Enabled = true
 end
 local function rainbowFog()
     stopRainbow()
-    fog.Density, fog.Haze, fog.Enabled = 0.35,1,true
+    fog.Density, fog.Haze = 0.35,1
     local hue = 0
     rainbowConnection = RunService.RenderStepped:Connect(function(dt)
         hue = (hue + dt * 0.12) % 1
@@ -206,7 +205,8 @@ local function applyCC(p)
 end
 local function resetEffects()
     stopRainbow()
-    shaderCC.Enabled,bloom.Enabled,fog.Enabled,cc.Enabled = false,false,false,false
+    shaderCC.Enabled,bloom.Enabled,cc.Enabled = false,false,false
+    fog.Density, fog.Haze, fog.Glare = 0,0,0
 end
 
 local gui = Instance.new("ScreenGui")
