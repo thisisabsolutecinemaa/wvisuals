@@ -29,22 +29,58 @@ local MODEL_IDS = {
     ["AWP"] = nil,
     ["AK-47"] = nil,
 }
+local function findLocalFile(filename)
+    local target = string.lower(filename)
+    local seen, queue = {}, {""}
+    local head, scanned = 1, 0
+    while head <= #queue and scanned < 500 do
+        local folder = queue[head]
+        head = head + 1
+        local ok, entries = pcall(listfiles, folder)
+        if ok and type(entries) == "table" then
+            for _, path in ipairs(entries) do
+                scanned = scanned + 1
+                if type(path) == "string" and not seen[path] then
+                    seen[path] = true
+                    local base = string.lower(path:match("[^/\\\\]+$") or path)
+                    if base == target then return path end
+                    if type(isfolder) == "function" then
+                        local dirOK, isDir = pcall(isfolder, path)
+                        if dirOK and isDir and #queue < 500 then
+                            table.insert(queue, path)
+                        end
+                    end
+                end
+                if scanned >= 500 then break end
+            end
+        end
+    end
+    return nil
+end
+
 local function inspectLocalGLB(filename)
-    if type(isfile) ~= "function" or type(readfile) ~= "function" then
-        return false, "Arceus X не предоставил readfile/isfile для локальных файлов."
+    if type(readfile) ~= "function" then
+        return false, "Arceus X не предоставил readfile."
     end
-    local ok, exists = pcall(isfile, filename)
-    if not ok or not exists then
-        return false, "Файл не найден: " .. filename
+    local path
+    if type(isfile) == "function" then
+        local ok, exists = pcall(isfile, filename)
+        if ok and exists then path = filename end
     end
-    local readOK, bytes = pcall(readfile, filename)
+    if not path and type(listfiles) == "function" then
+        path = findLocalFile(filename)
+    end
+    if not path then
+        return false, "Не найдено: " .. filename .. ". Проверь, что GLB лежит в Workspace Arceus X (не только в GitHub/ZIP)."
+    end
+    local readOK, bytes = pcall(readfile, path)
     if not readOK or type(bytes) ~= "string" then
-        return false, "Не удалось прочитать: " .. filename
+        return false, "Файл обнаружен, но не читается: " .. path
     end
     if #bytes < 12 or bytes:sub(1,4) ~= "glTF" then
-        return false, "Файл найден, но заголовок GLB некорректен: " .. filename
+        return false, "Файл обнаружен, но это не корректный GLB: " .. path
     end
-    return true, "GLB найден (" .. tostring(#bytes) .. " байт), но Roblox не умеет импортировать его геометрию из Luau."
+    return true, "НАЙДЕН: " .. path .. " (" .. tostring(#bytes) .. " байт). Импорт геометрии GLB напрямую в Roblox всё равно не поддерживается."
 end
 local function spawnRobloxAsset(name, assetId)
     if not assetId then return false, "Для " .. name .. " не задан Roblox Asset ID." end
