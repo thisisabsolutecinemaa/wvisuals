@@ -250,7 +250,30 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
     local totalTriangles, totalParts = 0, 0
     local hasImageTextures, textureAssetsLoaded = false, 0
     local targetLargestDimension = tonumber(requestedTargetDimension) or (targetPart and 3.5 or TARGET_HEIGHT)
+    -- Use one shared origin and scale for the ENTIRE GLB. Per-primitive centering
+    -- makes separate body parts overlap and causes the model to sit badly on the avatar.
     local minV, maxV = Vector3.new(math.huge,math.huge,math.huge), Vector3.new(-math.huge,-math.huge,-math.huge)
+    for _, mesh in ipairs(doc.meshes) do
+        for _, primitive in ipairs(mesh.primitives or {}) do
+            local posIndex = primitive.attributes and primitive.attributes.POSITION
+            if posIndex ~= nil then
+                local posAccessor = doc.accessors[posIndex + 1]
+                local indexAccessor = primitive.indices
+                local indexCount = indexAccessor and doc.accessors[indexAccessor + 1].count or posAccessor.count
+                for item = 0, indexCount - 1 do
+                    local sourceIndex = indexAccessor and getIndex(doc, bin, indexAccessor, item) or item
+                    local p = accessorPosition(doc, bin, posIndex, sourceIndex)
+                    minV = Vector3.new(math.min(minV.X,p.X),math.min(minV.Y,p.Y),math.min(minV.Z,p.Z))
+                    maxV = Vector3.new(math.max(maxV.X,p.X),math.max(maxV.Y,p.Y),math.max(maxV.Z,p.Z))
+                end
+            end
+        end
+    end
+    if minV.X == math.huge then error("В GLB нет вершин POSITION.") end
+    local globalExtent = maxV - minV
+    local globalLargest = math.max(globalExtent.X, globalExtent.Y, globalExtent.Z)
+    local globalScale = globalLargest > 0 and (targetLargestDimension / globalLargest) or 1
+    local globalCenter = (minV + maxV) * 0.5
 
     for _, mesh in ipairs(doc.meshes) do
         for _, primitive in ipairs(mesh.primitives or {}) do
@@ -298,22 +321,7 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
             if remaining <= 0 then break end
             local takeTriangles = math.min(triangleCount, remaining)
 
-            -- Compute one shared bounding box so split chunks keep identical scale and alignment.
-            local primitiveMin = Vector3.new(math.huge,math.huge,math.huge)
-            local primitiveMax = Vector3.new(-math.huge,-math.huge,-math.huge)
-            for tri = 0, takeTriangles - 1 do
-                for corner = 0, 2 do
-                    local sourceIndex = indexAccessor and getIndex(doc, bin, indexAccessor, tri * 3 + corner) or (tri * 3 + corner)
-                    local p = accessorPosition(doc, bin, posIndex, sourceIndex)
-                    primitiveMin = Vector3.new(math.min(primitiveMin.X,p.X),math.min(primitiveMin.Y,p.Y),math.min(primitiveMin.Z,p.Z))
-                    primitiveMax = Vector3.new(math.max(primitiveMax.X,p.X),math.max(primitiveMax.Y,p.Y),math.max(primitiveMax.Z,p.Z))
-                end
-            end
-            local extent = primitiveMax - primitiveMin
-            local largest = math.max(extent.X, extent.Y, extent.Z)
-            local scale = largest > 0 and (targetLargestDimension / largest) or 1
-            local center = (primitiveMin + primitiveMax) * 0.5
-
+            -- All primitives share the same model-space origin and scale.
             -- EditableMesh has a per-mesh triangle ceiling; split large primitives into chunks.
             local chunkStart = 0
             while chunkStart < takeTriangles do
@@ -328,7 +336,7 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
                     local ids, cornerColors, cornerUVs = {}, {}, {}
                     for corner = 0, 2 do
                         local sourceIndex = indexAccessor and getIndex(doc, bin, indexAccessor, tri * 3 + corner) or (tri * 3 + corner)
-                        local p = (accessorPosition(doc, bin, posIndex, sourceIndex) - center) * scale
+                        local p = (accessorPosition(doc, bin, posIndex, sourceIndex) - globalCenter) * globalScale
                         ids[corner + 1] = meshData:AddVertex(p)
                         local cr, cg, cb, ca = 1, 1, 1, 1
                         if colorAccessor ~= nil then
@@ -404,8 +412,6 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
                 totalParts += 1
                 chunkStart += chunkTriangles
             end
-            minV = Vector3.new(math.min(minV.X,primitiveMin.X),math.min(minV.Y,primitiveMin.Y),math.min(minV.Z,primitiveMin.Z))
-            maxV = Vector3.new(math.max(maxV.X,primitiveMax.X),math.max(maxV.Y,primitiveMax.Y),math.max(maxV.Z,primitiveMax.Z))
             if totalTriangles >= MAX_TOTAL_TRIANGLES then break end
         end
         if totalTriangles >= MAX_TOTAL_TRIANGLES then break end
