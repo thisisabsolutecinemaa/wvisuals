@@ -304,6 +304,12 @@ function API.Import(path, targetPart)
     local model, triangles, parts, hasImageTextures = importFile(path, targetPart)
     return true, model, triangles, parts, hasImageTextures
 end
+function API.SetColorPaletteSize(size)
+    local allowed = {[256]=true,[512]=true,[1024]=true,[2048]=true}
+    if not allowed[size] then return false, "Допустимые палитры: 256, 512, 1024, 2048." end
+    COLOR_PALETTE_SIZE = size
+    return true, COLOR_PALETTE_SIZE
+end
 function API.GetLimits()
     return { totalTriangles = MAX_TOTAL_TRIANGLES, trianglesPerMesh = MAX_TRIANGLES_PER_MESH, colorPalette = COLOR_PALETTE_SIZE }
 end
