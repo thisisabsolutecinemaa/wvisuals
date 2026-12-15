@@ -33,6 +33,23 @@ local MODEL_IDS = {
 }
 local RECEIVER_URL = "https://raw.githubusercontent.com/thisisabsolutecinemaa/wvisuals/main/wvisuals-model-receiver.lua"
 local GLBReceiver
+local activeCosmeticModel, activeCosmeticHandle
+local function findEquippedTool()
+    local character = player.Character
+    if not character then return nil, nil end
+    for _, item in ipairs(character:GetChildren()) do
+        if item:IsA("Tool") then
+            local handle = item:FindFirstChild("Handle")
+            if handle and handle:IsA("BasePart") then return item, handle end
+        end
+    end
+    return nil, nil
+end
+local function clearCosmeticReplacement()
+    if activeCosmeticHandle then pcall(function() activeCosmeticHandle.LocalTransparencyModifier = 0 end) end
+    if activeCosmeticModel then pcall(function() activeCosmeticModel:Destroy() end) end
+    activeCosmeticModel, activeCosmeticHandle = nil, nil
+end
 local function loadGLBReceiver()
     if GLBReceiver then return true end
     local ok, result = pcall(function()
@@ -315,29 +332,46 @@ local function show(tab)
    end,"LOCAL GLB")
   end
  elseif tab=="Models Weapon" then
-  addLabel("WEAPON LIBRARY • COSMETIC PREVIEW ONLY")
+  addLabel("WEAPON LIBRARY • LOCAL COSMETIC SKIN")
+  addButton("CHECK EQUIPPED WEAPON",function()
+   local tool, handle = findEquippedTool()
+   if tool then addLabel("Found Tool: "..tool.Name.." • Handle OK. Cosmetic-only replacement available.")
+   else addLabel("No equipped Tool with Handle. Equip the weapon first.") end
+  end,"SCAN")
+  addButton("Restore original weapon look",function()
+   clearCosmeticReplacement()
+   addLabel("Local cosmetic model removed; original Handle visibility restored.")
+  end,"RESTORE")
   addButton("Install all GLB files",function()
    local ok, message = installLocalGLBs()
    addLabel(message)
   end,"DOWNLOAD 4 FILES")
   for _,name in ipairs({"AWP","AK-47"}) do
    local filename = MODEL_FILES[name]
-   addButton("IMPORT  •  "..name,function()
+   addButton("COSMETIC REPLACE • "..name,function()
+    local tool, handle = findEquippedTool()
+    if not tool or not handle then addLabel("Equip a Tool with a Handle first."); return end
     local loaded, loadErr = loadGLBReceiver()
     if not loaded then addLabel("Receiver error: "..tostring(loadErr)); return end
-    local ok, imported, model, triangles, parts = pcall(function()
-      local found, message, actualPath = inspectLocalGLB(filename)
-      if not found then
-        local installed, installMessage = installLocalGLBs()
-        if not installed then error(tostring(message) .. " | " .. tostring(installMessage)) end
-        found, message, actualPath = inspectLocalGLB(filename)
-      end
-      if not found or not actualPath then error(message or "GLB file path not resolved") end
-      return GLBReceiver.Import(actualPath)
+    local found, message, actualPath = inspectLocalGLB(filename)
+    if not found then
+     local installed, installMessage = installLocalGLBs()
+     if not installed then addLabel(tostring(message).." | "..tostring(installMessage)); return end
+     found, message, actualPath = inspectLocalGLB(filename)
+    end
+    if not found or not actualPath then addLabel(message or "GLB file path not resolved"); return end
+    clearCosmeticReplacement()
+    local ok, imported, model, triangles, parts, hasImageTextures = pcall(function()
+     return GLBReceiver.Import(actualPath, handle)
     end)
-    if ok and imported and model then addLabel("Imported "..name..": "..tostring(triangles).." triangles / "..tostring(parts).." MeshPart(s).")
-    else addLabel("GLB import failed: "..tostring(ok and model or imported)) end
-   end,"LOCAL GLB")
+    if ok and imported and model then
+     activeCosmeticModel, activeCosmeticHandle = model, handle
+     addLabel(name.." cosmetic preview attached to "..tool.Name..". Damage and hitboxes unchanged.")
+     if hasImageTextures then addLabel("This GLB references PNG/JPG textures. This importer currently applies material/vertex colors, not embedded bitmap images.") end
+    else
+     addLabel("Cosmetic attach failed: "..tostring(ok and model or imported))
+    end
+   end,"LOCAL ONLY")
   end
  end
  addButton("Reset visual effects",resetEffects,"RESET")
