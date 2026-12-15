@@ -436,7 +436,7 @@ local function show(tab)
      found, message, actualPath = inspectLocalGLB(filename)
     end
     if not found or not actualPath then addLabel(message or "GLB file path not resolved"); return end
-    local ok, imported, model, triangles, parts, hasImageTextures = pcall(function()
+    local ok, imported, model, triangles, parts, hasImageTextures, textureAssetsLoaded = pcall(function()
      return GLBReceiver.Import(actualPath, handle, CFrame.Angles(math.rad(90), 0, 0), false)
     end)
     if ok and imported and model then
