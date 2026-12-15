@@ -363,11 +363,9 @@ local function replaceCharacterWithGLB(name)
     end
     if not found or not path then addLabel(message or "GLB file not found."); return end
 
-    local modelOffset = CFrame.new()
-    if name == "Tung Tung Sahur" then
-        -- Lay the long character down horizontally while retaining root-relative tracking.
-        modelOffset = CFrame.Angles(math.rad(90), 0, 0)
-    end
+    -- Shared orientation correction: imported character GLBs are laid horizontally.
+    -- Apply it to every character model instead of special-casing Tung Tung Sahur.
+    local modelOffset = CFrame.Angles(math.rad(90), 0, 0)
     local ok, imported, model, triangles, parts, hasImageTextures, textureAssetsLoaded = pcall(function()
         return GLBReceiver.Import(path, root, modelOffset, false, 5.5)
     end)
