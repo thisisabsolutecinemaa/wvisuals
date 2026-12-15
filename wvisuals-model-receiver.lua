@@ -169,20 +169,55 @@ local function accessorUV(doc, bin, accessorIndex, vertexIndex)
     return Vector2.new(readF32(bin, offset), 1 - readF32(bin, offset + 4))
 end
 
-local function embeddedTexture(doc, bytes, primitive)
+local function decodeImageDataUri(uri)
+    local mime, encoded = uri:match("^data:image/([%w%+%-%.]+);base64,(.+)$")
+    if not mime or not encoded then return nil end
+    local decoder
+    if type(base64decode) == "function" then decoder = base64decode
+    elseif type(base64_decode) == "function" then decoder = base64_decode
+    elseif type(crypt) == "table" and type(crypt.base64decode) == "function" then decoder = crypt.base64decode
+    elseif type(syn) == "table" and type(syn.crypt) == "table" and type(syn.crypt.base64) == "table" and type(syn.crypt.base64.decode) == "function" then decoder = syn.crypt.base64.decode end
+    if not decoder then return nil end
+    local ok, decoded = pcall(decoder, encoded)
+    if not ok or type(decoded) ~= "string" then return nil end
+    return decoded, (mime == "jpeg" or mime == "jpg") and "jpg" or "png"
+end
+
+local function embeddedTexture(doc, bytes, primitive, glbPath)
     local material = primitive.material ~= nil and doc.materials and doc.materials[primitive.material + 1]
     local pbr = material and material.pbrMetallicRoughness
     local info = pbr and pbr.baseColorTexture
     if not info then return nil end
     local texture = doc.textures and doc.textures[info.index + 1]
     local image = texture and doc.images and doc.images[(texture.source or -1) + 1]
-    if not image or image.bufferView == nil then return nil end
-    local view = doc.bufferViews and doc.bufferViews[image.bufferView + 1]
-    if not view then return nil end
-    local first = (view.byteOffset or 0) + 1
-    local last = first + view.byteLength - 1
+    if not image then return nil end
     local ext = (image.mimeType == "image/jpeg" or image.mimeType == "image/jpg") and "jpg" or "png"
-    return bytes:sub(first, last), ext, info.texCoord or 0
+    if image.bufferView ~= nil then
+        local view = doc.bufferViews and doc.bufferViews[image.bufferView + 1]
+        if not view then return nil end
+        local first = (view.byteOffset or 0) + 1
+        local last = first + view.byteLength - 1
+        return bytes:sub(first, last), ext, info.texCoord or 0
+    end
+    if type(image.uri) == "string" then
+        if image.uri:sub(1,5) == "data:" then
+            local imageBytes, dataExt = decodeImageDataUri(image.uri)
+            if imageBytes then return imageBytes, dataExt, info.texCoord or 0 end
+        elseif image.uri:match("^https?://") then
+            local ok, imageBytes = pcall(function() return game:HttpGet(image.uri) end)
+            if ok and type(imageBytes) == "string" and #imageBytes > 8 then
+                return imageBytes, ext, info.texCoord or 0
+            end
+        elseif type(readfile) == "function" then
+            local base = type(glbPath) == "string" and glbPath:match("^(.*[/\\\\])") or ""
+            local candidate = base .. image.uri
+            local ok, imageBytes = pcall(readfile, candidate)
+            if ok and type(imageBytes) == "string" and #imageBytes > 8 then
+                return imageBytes, ext, info.texCoord or 0
+            end
+        end
+    end
+    return nil
 end
 
 local function quantizeColor(color, alpha, paletteSize)
@@ -213,7 +248,7 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
     model.Parent = targetPart and targetPart.Parent or Workspace
 
     local totalTriangles, totalParts = 0, 0
-    local hasImageTextures = false
+    local hasImageTextures, textureAssetsLoaded = false, 0
     local targetLargestDimension = tonumber(requestedTargetDimension) or (targetPart and 3.5 or TARGET_HEIGHT)
     local minV, maxV = Vector3.new(math.huge,math.huge,math.huge), Vector3.new(-math.huge,-math.huge,-math.huge)
 
@@ -243,7 +278,7 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
             local hasImageTexture = pbr and pbr.baseColorTexture ~= nil
             if hasImageTexture then hasImageTextures = true end
             local colorAccessor = primitive.attributes and primitive.attributes.COLOR_0
-            local textureBytes, textureExt, textureSet = embeddedTexture(doc, bytes, primitive)
+            local textureBytes, textureExt, textureSet = embeddedTexture(doc, bytes, primitive, path)
             local uvAccessor = primitive.attributes and primitive.attributes["TEXCOORD_" .. tostring(textureSet or 0)]
             local textureAsset
             local assetLoader = type(getcustomasset) == "function" and getcustomasset or getsynasset
@@ -251,7 +286,7 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
                 local texturePath = "wvisuals_texture_" .. tostring(primitive.material or 0) .. "." .. textureExt
                 if pcall(writefile, texturePath, textureBytes) then
                     local assetOK, assetUri = pcall(assetLoader, texturePath)
-                    if assetOK and type(assetUri) == "string" then textureAsset = assetUri end
+                    if assetOK and type(assetUri) == "string" then textureAsset = assetUri; textureAssetsLoaded += 1 end
                 end
             end
 
@@ -366,13 +401,13 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
         if hideTarget ~= false then targetPart.LocalTransparencyModifier = 1 end
         model.Name = "wvisuals_Cosmetic_" .. path:gsub("[^%w_%-]", "_")
     end
-    return model, totalTriangles, totalParts, hasImageTextures
+    return model, totalTriangles, totalParts, hasImageTextures, textureAssetsLoaded
 end
 
 local API = {}
 function API.Import(path, targetPart, targetOffset, hideTarget, requestedTargetDimension)
-    local model, triangles, parts, hasImageTextures = importFile(path, targetPart, targetOffset, hideTarget, requestedTargetDimension)
-    return true, model, triangles, parts, hasImageTextures
+    local model, triangles, parts, hasImageTextures, textureAssetsLoaded = importFile(path, targetPart, targetOffset, hideTarget, requestedTargetDimension)
+    return true, model, triangles, parts, hasImageTextures, textureAssetsLoaded
 end
 function API.SetColorPaletteSize(size)
     local allowed = {[256]=true,[512]=true,[1024]=true,[2048]=true}
