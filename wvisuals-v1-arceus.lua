@@ -290,7 +290,7 @@ local function importGLBToHand(name)
     if not found or not path then addLabel(message or "GLB file not found."); return end
     local status = addLabel(name.." • подготовка импорта…")
     handImportJob = GLBReceiver.ImportAsync(path, hand,
-        CFrame.new(0,-0.25,-0.15) * CFrame.Angles(math.rad(90),0,math.rad(90)), false, nil,
+        CFrame.new(0,-0.25,-0.15), false, nil,
         function(phase, current, total, messageText)
             if status and status.Parent then status.Text = name.." • "..tostring(phase).." • "..tostring(messageText) end
         end,
@@ -377,7 +377,7 @@ local function replaceCharacterWithGLB(name)
     end
     if not found or not path then addLabel(message or "GLB file not found."); return end
 
-    local modelOffset = CFrame.Angles(math.rad(90), 0, 0)
+    local modelOffset = CFrame.new()
     local status = addLabel(name.." • очередь обработки GLB…")
     characterImportJob = GLBReceiver.ImportAsync(path, root, modelOffset, false, 5.5,
         function(phase, current, total, messageText)
@@ -506,7 +506,7 @@ local function show(tab)
     end
     if not found or not actualPath then addLabel(message or "GLB file path not resolved"); return end
     local status = addLabel(name.." • запуск клиентской обработки…")
-    handImportJob = GLBReceiver.ImportAsync(actualPath, handle, CFrame.Angles(math.rad(90),0,0), false, nil,
+    handImportJob = GLBReceiver.ImportAsync(actualPath, handle, CFrame.new(), false, nil,
      function(phase, current, total, messageText)
       if status and status.Parent then status.Text = name.." • "..tostring(phase).." • "..tostring(messageText) end
      end,
