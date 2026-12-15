@@ -198,7 +198,7 @@ local function quantizeColor(color, alpha, paletteSize)
     return Color3.new(r,g,b), ai / 3, ri..":"..gi..":"..bi..":"..ai
 end
 
-local function importFile(path, targetPart)
+local function importFile(path, targetPart, targetOffset)
     if type(readfile) ~= "function" then error("Executor не поддерживает readfile().") end
     local bytes = readfile(path)
     local doc, bin = parseGLB(bytes)
@@ -207,7 +207,7 @@ local function importFile(path, targetPart)
     local character = player.Character
     local root = character and character:FindFirstChild("HumanoidRootPart")
     if targetPart and not targetPart:IsA("BasePart") then error("Цель косметической привязки не является BasePart.") end
-    local targetCFrame = targetPart and targetPart.CFrame or (root and (root.CFrame * CFrame.new(0, 0, -7)) or CFrame.new(0, 5, 0))
+    local targetCFrame = targetPart and (targetPart.CFrame * (typeof(targetOffset) == "CFrame" and targetOffset or CFrame.new())) or (root and (root.CFrame * CFrame.new(0, 0, -7)) or CFrame.new(0, 5, 0))
     local model = Instance.new("Model")
     model.Name = "wvisuals_GLB_" .. path:gsub("[^%w_%-]", "_")
     model.Parent = targetPart and targetPart.Parent or Workspace
@@ -284,6 +284,7 @@ local function importFile(path, targetPart)
                     error("Roblox отказал в EditableMesh: лимит памяти/API. Уже создано треугольников: " .. tostring(totalTriangles))
                 end
                 local colorCache, uvCache = {}, {}
+                local uvOverflow = false
                 for tri = chunkStart, chunkStart + chunkTriangles - 1 do
                     local ids, cornerColors, cornerUVs = {}, {}, {}
                     for corner = 0, 2 do
@@ -307,15 +308,25 @@ local function importFile(path, targetPart)
                             local uv = accessorUV(doc, bin, uvAccessor, sourceIndex)
                             local uvKey = string.format("%.5f:%.5f", uv.X, uv.Y)
                             local uvId = uvCache[uvKey]
-                            if not uvId then uvId = meshData:AddUV(uv); uvCache[uvKey] = uvId end
+                            if not uvId and not uvOverflow then
+                                local uvOK, createdId = pcall(function() return meshData:AddUV(uv) end)
+                                if uvOK then
+                                    uvId = createdId
+                                    uvCache[uvKey] = uvId
+                                else
+                                    -- Preserve geometry and vertex colors when the EditableMesh UV limit is reached.
+                                    uvOverflow = true
+                                    uvCache = {}
+                                end
+                            end
                             cornerUVs[corner + 1] = uvId
                         end
                     end
                     local faceId = meshData:AddTriangle(ids[1], ids[3], ids[2])
                     -- Face corner order follows AddTriangle(ids[1], ids[3], ids[2]).
                     meshData:SetFaceColors(faceId, {cornerColors[1], cornerColors[3], cornerColors[2]})
-                    if textureAsset and #cornerUVs == 3 then
-                        meshData:SetFaceUVs(faceId, {cornerUVs[1], cornerUVs[3], cornerUVs[2]})
+                    if textureAsset and #cornerUVs == 3 and cornerUVs[1] and cornerUVs[2] and cornerUVs[3] then
+                        pcall(function() meshData:SetFaceUVs(faceId, {cornerUVs[1], cornerUVs[3], cornerUVs[2]}) end)
                     end
                 end
 
@@ -359,8 +370,8 @@ local function importFile(path, targetPart)
 end
 
 local API = {}
-function API.Import(path, targetPart)
-    local model, triangles, parts, hasImageTextures = importFile(path, targetPart)
+function API.Import(path, targetPart, targetOffset)
+    local model, triangles, parts, hasImageTextures = importFile(path, targetPart, targetOffset)
     return true, model, triangles, parts, hasImageTextures
 end
 function API.SetColorPaletteSize(size)
