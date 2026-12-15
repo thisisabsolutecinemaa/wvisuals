@@ -356,6 +356,17 @@ local function show(tab)
    clearCosmeticReplacement()
    addLabel("Local cosmetic model removed; original Handle visibility restored.")
   end,"RESTORE")
+  addLabel("COLOR PALETTE • " .. tostring(selectedColorPalette) .. " COLORS")
+  for _,palette in ipairs({256,512,1024,2048}) do
+   addButton("Set color palette: " .. tostring(palette),function()
+    selectedColorPalette = palette
+    local loaded, loadErr = loadGLBReceiver()
+    if not loaded then addLabel("Receiver error: " .. tostring(loadErr)); return end
+    local ok, value = GLBReceiver.SetColorPaletteSize(palette)
+    if ok then addLabel("Palette set to " .. tostring(value) .. " colors. Applies on next import.")
+    else addLabel(tostring(value)) end
+   end, palette == selectedColorPalette and "SELECTED" or "PALETTE")
+  end
   addButton("Install all GLB files",function()
    local ok, message = installLocalGLBs()
    addLabel(message)
@@ -363,8 +374,8 @@ local function show(tab)
   for _,name in ipairs({"AWP","AK-47"}) do
    local filename = MODEL_FILES[name]
    addButton("COSMETIC REPLACE • "..name,function()
-    local tool, handle = findEquippedTool()
-    if not tool or not handle then addLabel("Equip a Tool with a Handle first."); return end
+    local tool, handle, reason = findEquippedTool()
+    if not tool or not handle then addLabel(reason or "Equip a recognized firearm first."); return end
     local loaded, loadErr = loadGLBReceiver()
     if not loaded then addLabel("Receiver error: "..tostring(loadErr)); return end
     local found, message, actualPath = inspectLocalGLB(filename)
@@ -374,11 +385,13 @@ local function show(tab)
      found, message, actualPath = inspectLocalGLB(filename)
     end
     if not found or not actualPath then addLabel(message or "GLB file path not resolved"); return end
-    clearCosmeticReplacement()
+    local paletteOK, paletteError = GLBReceiver.SetColorPaletteSize(selectedColorPalette)
+    if not paletteOK then addLabel(tostring(paletteError)); return end
     local ok, imported, model, triangles, parts, hasImageTextures = pcall(function()
      return GLBReceiver.Import(actualPath, handle)
     end)
     if ok and imported and model then
+     clearCosmeticReplacement()
      activeCosmeticModel, activeCosmeticHandle = model, handle
      addLabel(name.." cosmetic preview attached to "..tool.Name..". Damage and hitboxes unchanged.")
      if hasImageTextures then addLabel("Embedded PNG/JPG texture detected: importer attempts local image + UV mapping. If the executor blocks custom assets, only material/vertex colors remain.") end
