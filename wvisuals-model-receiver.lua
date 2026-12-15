@@ -64,6 +64,79 @@ local function accessorPosition(doc, bin, accessorIndex, vertexIndex)
     return Vector3.new(x, y, -z)
 end
 
+
+-- glTF node transforms: mesh vertices are local to their node. Apply the active
+-- scene hierarchy before calculating bounds or creating EditableMesh geometry.
+local function matIdentity()
+    return {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1}
+end
+local function matMul(a,b)
+    local o = {}
+    for r=0,3 do
+        for c=0,3 do
+            local v = 0
+            for k=0,3 do v += a[r*4+k+1] * b[k*4+c+1] end
+            o[r*4+c+1] = v
+        end
+    end
+    return o
+end
+local function nodeMatrix(node)
+    if node.matrix then
+        local m = {}
+        for r=0,3 do for c=0,3 do m[r*4+c+1] = node.matrix[c*4+r+1] end end
+        return m
+    end
+    local t, q, sc = node.translation or {0,0,0}, node.rotation or {0,0,0,1}, node.scale or {1,1,1}
+    local x,y,z,w = q[1],q[2],q[3],q[4]
+    local xx,yy,zz = x*x,y*y,z*z
+    local xy,xz,yz,wx,wy,wz = x*y,x*z,y*z,w*x,w*y,w*z
+    return {
+        (1-2*(yy+zz))*sc[1], (2*(xy-wz))*sc[2], (2*(xz+wy))*sc[3], t[1],
+        (2*(xy+wz))*sc[1], (1-2*(xx+zz))*sc[2], (2*(yz-wx))*sc[3], t[2],
+        (2*(xz-wy))*sc[1], (2*(yz+wx))*sc[2], (1-2*(xx+yy))*sc[3], t[3],
+        0,0,0,1
+    }
+end
+local function transformPosition(doc, bin, accessorIndex, vertexIndex, matrix)
+    local a = doc.accessors[accessorIndex + 1]
+    local view = doc.bufferViews[(a.bufferView or -1) + 1]
+    local offset = (view.byteOffset or 0) + (a.byteOffset or 0) + vertexIndex * (view.byteStride or 12)
+    local x,y,z = readF32(bin,offset), readF32(bin,offset+4), readF32(bin,offset+8)
+    local m = matrix
+    return Vector3.new(
+        m[1]*x + m[2]*y + m[3]*z + m[4],
+        m[5]*x + m[6]*y + m[7]*z + m[8],
+        -(m[9]*x + m[10]*y + m[11]*z + m[12])
+    )
+end
+local function collectMeshInstances(doc)
+    local result, nodes = {}, doc.nodes or {}
+    local scenes = doc.scenes or {}
+    if #nodes == 0 or #scenes == 0 then
+        for i, mesh in ipairs(doc.meshes or {}) do
+            table.insert(result, {meshIndex=i, matrix=matIdentity()})
+        end
+        return result
+    end
+    local scene = scenes[(doc.scene or 0) + 1] or scenes[1]
+    local function visit(nodeIndex, parentMatrix, depth)
+        if depth > 128 then error("Слишком глубокая иерархия glTF nodes.") end
+        local node = nodes[nodeIndex + 1]
+        if not node then return end
+        local world = matMul(parentMatrix, nodeMatrix(node))
+        if node.mesh ~= nil then table.insert(result, {meshIndex=node.mesh+1, matrix=world}) end
+        for _, child in ipairs(node.children or {}) do visit(child, world, depth+1) end
+    end
+    for _, rootNode in ipairs(scene.nodes or {}) do visit(rootNode, matIdentity(), 0) end
+    if #result == 0 then
+        for i, mesh in ipairs(doc.meshes or {}) do
+            table.insert(result, {meshIndex=i, matrix=matIdentity()})
+        end
+    end
+    return result
+end
+
 local function getIndex(doc, bin, accessorIndex, itemIndex)
     local a = doc.accessors and doc.accessors[accessorIndex + 1]
     if not a or a.sparse then error("Индексы отсутствуют или используют sparse accessor.") end
@@ -251,7 +324,10 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
     -- Use one shared origin and scale for the ENTIRE GLB. Per-primitive centering
     -- makes separate body parts overlap and causes the model to sit badly on the avatar.
     local minV, maxV = Vector3.new(math.huge,math.huge,math.huge), Vector3.new(-math.huge,-math.huge,-math.huge)
-    for _, mesh in ipairs(doc.meshes) do
+    local meshInstances = collectMeshInstances(doc)
+    for _, instance in ipairs(meshInstances) do
+        local mesh = doc.meshes[instance.meshIndex]
+        if mesh then
         for _, primitive in ipairs(mesh.primitives or {}) do
             local posIndex = primitive.attributes and primitive.attributes.POSITION
             if posIndex ~= nil then
@@ -260,11 +336,12 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
                 local indexCount = indexAccessor and doc.accessors[indexAccessor + 1].count or posAccessor.count
                 for item = 0, indexCount - 1 do
                     local sourceIndex = indexAccessor and getIndex(doc, bin, indexAccessor, item) or item
-                    local p = accessorPosition(doc, bin, posIndex, sourceIndex)
+                    local p = transformPosition(doc, bin, posIndex, sourceIndex, instance.matrix)
                     minV = Vector3.new(math.min(minV.X,p.X),math.min(minV.Y,p.Y),math.min(minV.Z,p.Z))
                     maxV = Vector3.new(math.max(maxV.X,p.X),math.max(maxV.Y,p.Y),math.max(maxV.Z,p.Z))
                 end
             end
+        end
         end
     end
     if minV.X == math.huge then error("В GLB нет вершин POSITION.") end
@@ -273,7 +350,9 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
     local globalScale = globalLargest > 0 and (targetLargestDimension / globalLargest) or 1
     local globalCenter = (minV + maxV) * 0.5
 
-    for _, mesh in ipairs(doc.meshes) do
+    for _, instance in ipairs(meshInstances) do
+        local mesh = doc.meshes[instance.meshIndex]
+        if mesh then
         for _, primitive in ipairs(mesh.primitives or {}) do
             if primitive.mode ~= nil and primitive.mode ~= 4 then
                 error("Найден не-треугольный primitive. Поддерживается mode=4.")
@@ -334,7 +413,7 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
                     local ids, cornerColors, cornerUVs = {}, {}, {}
                     for corner = 0, 2 do
                         local sourceIndex = indexAccessor and getIndex(doc, bin, indexAccessor, tri * 3 + corner) or (tri * 3 + corner)
-                        local p = (accessorPosition(doc, bin, posIndex, sourceIndex) - globalCenter) * globalScale
+                        local p = (transformPosition(doc, bin, posIndex, sourceIndex, instance.matrix) - globalCenter) * globalScale
                         ids[corner + 1] = meshData:AddVertex(p)
                         local cr, cg, cb, ca = 1, 1, 1, 1
                         if colorAccessor ~= nil then
@@ -413,6 +492,7 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
             if totalTriangles >= MAX_TOTAL_TRIANGLES then break end
         end
         if totalTriangles >= MAX_TOTAL_TRIANGLES then break end
+        end
     end
 
     if totalParts == 0 then model:Destroy(); error("Не найдено подходящей треугольной геометрии.") end
