@@ -198,7 +198,7 @@ local function quantizeColor(color, alpha, paletteSize)
     return Color3.new(r,g,b), ai / 3, ri..":"..gi..":"..bi..":"..ai
 end
 
-local function importFile(path, targetPart, targetOffset)
+local function importFile(path, targetPart, targetOffset, hideTarget)
     if type(readfile) ~= "function" then error("Executor не поддерживает readfile().") end
     local bytes = readfile(path)
     local doc, bin = parseGLB(bytes)
@@ -363,15 +363,15 @@ local function importFile(path, targetPart, targetOffset)
 
     if totalParts == 0 then model:Destroy(); error("Не найдено подходящей треугольной геометрии.") end
     if targetPart then
-        targetPart.LocalTransparencyModifier = 1
+        if hideTarget ~= false then targetPart.LocalTransparencyModifier = 1 end
         model.Name = "wvisuals_Cosmetic_" .. path:gsub("[^%w_%-]", "_")
     end
     return model, totalTriangles, totalParts, hasImageTextures
 end
 
 local API = {}
-function API.Import(path, targetPart, targetOffset)
-    local model, triangles, parts, hasImageTextures = importFile(path, targetPart, targetOffset)
+function API.Import(path, targetPart, targetOffset, hideTarget)
+    local model, triangles, parts, hasImageTextures = importFile(path, targetPart, targetOffset, hideTarget)
     return true, model, triangles, parts, hasImageTextures
 end
 function API.SetColorPaletteSize(size)
