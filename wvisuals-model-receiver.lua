@@ -118,6 +118,7 @@ local function importFile(path, targetPart)
 
     local totalTriangles, totalParts = 0, 0
     local hasImageTextures = false
+    local targetLargestDimension = targetPart and 3.5 or TARGET_HEIGHT
     local minV, maxV = Vector3.new(math.huge,math.huge,math.huge), Vector3.new(-math.huge,-math.huge,-math.huge)
 
     for _, mesh in ipairs(doc.meshes) do
@@ -164,7 +165,7 @@ local function importFile(path, targetPart)
             end
             local extent = primitiveMax - primitiveMin
             local largest = math.max(extent.X, extent.Y, extent.Z)
-            local scale = largest > 0 and (TARGET_HEIGHT / largest) or 1
+            local scale = largest > 0 and (targetLargestDimension / largest) or 1
             local center = (primitiveMin + primitiveMax) * 0.5
 
             -- EditableMesh has a per-mesh triangle ceiling; split large primitives into chunks.
