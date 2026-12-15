@@ -29,7 +29,7 @@ local MODEL_FILES = {
 }
 local MODEL_ORDER = {"Tung Tung Sahur","ОЗК / Hazmat","Joey","Oggy","AWP","AK-47"}
 local CHARACTER_MODEL_ORDER = {"ОЗК / Hazmat","Tung Tung Sahur","Joey","Oggy"}
-local RECEIVER_URL = "https://raw.githubusercontent.com/thisisabsolutecinemaa/wvisuals/main/wvisuals-model-receiver.lua?v=f6cd9b5"
+local RECEIVER_URL = "https://raw.githubusercontent.com/thisisabsolutecinemaa/wvisuals/main/wvisuals-model-receiver.lua?v=3564d82"
 local GLBReceiver
 local activeCosmeticModel, activeCosmeticHandle
 local WEAPON_HINTS = {"awp","ak","gun","rifle","weapon","pistol","shotgun","sniper","smg","m4","glock","deagle","revolver","kar98","mosin","scar","aug","mp5","vector"}
@@ -459,7 +459,11 @@ local function show(tab)
    local ok, message = installLocalGLBs(CHARACTER_MODEL_ORDER)
    addLabel(message)
   end,"DOWNLOAD")
+  addButton("Cancel GLB processing",function()
+   if characterImportJob and characterImportJob:Cancel() then addLabel("Отмена импорта персонажа запрошена.") else addLabel("Нет активной задачи персонажа.") end
+  end,"CANCEL")
   addButton("Restore my original character",function()
+   if characterImportJob and not characterImportJob.done then characterImportJob:Cancel() end
    clearCharacterReplacement()
    addLabel("Оригинальный внешний вид персонажа восстановлен.")
   end,"RESTORE")
@@ -469,6 +473,9 @@ local function show(tab)
   addLabel("GLB WEAPON • LOCAL COSMETIC")
   addButton("Attach AWP vertically",function() importGLBToHand("AWP") end,"GLB")
   addButton("Attach AK-47 vertically",function() importGLBToHand("AK-47") end,"GLB")
+  addButton("Cancel weapon GLB processing",function()
+   if handImportJob and handImportJob:Cancel() then addLabel("Отмена импорта оружия запрошена.") else addLabel("Нет активной задачи оружия.") end
+  end,"CANCEL")
   addLabel("WEAPON LIBRARY • LOCAL COSMETIC SKIN")
   addButton("CHECK EQUIPPED WEAPON",function()
    local tool, handle, reason = findEquippedTool()
@@ -486,34 +493,39 @@ local function show(tab)
   for _,name in ipairs({"AWP","AK-47"}) do
    local filename = MODEL_FILES[name]
    addButton("COSMETIC REPLACE • "..name,function()
+    if handImportJob and not handImportJob.done then addLabel("Другая задача GLB ещё выполняется."); return end
     local tool, handle, reason = findEquippedTool()
     if not tool or not handle then addLabel(reason or "Equip a recognized firearm first."); return end
     local loaded, loadErr = loadGLBReceiver()
     if not loaded then addLabel("Receiver error: "..tostring(loadErr)); return end
     local found, message, actualPath = inspectLocalGLB(filename)
     if not found then
-     local installed, installMessage = installLocalGLBs()
+     local installed, installMessage = installLocalGLBs({name})
      if not installed then addLabel(tostring(message).." | "..tostring(installMessage)); return end
      found, message, actualPath = inspectLocalGLB(filename)
     end
     if not found or not actualPath then addLabel(message or "GLB file path not resolved"); return end
-    local ok, imported, model, triangles, parts, hasImageTextures, textureAssetsLoaded = pcall(function()
-     return GLBReceiver.Import(actualPath, handle, CFrame.Angles(math.rad(90), 0, 0), false)
-    end)
-    if ok and imported and model then
-     clearCosmeticReplacement()
-     activeCosmeticModel, activeCosmeticHandle = model, handle
-     addLabel(name.." visual model attached to "..tool.Name..". Damage and hitboxes unchanged.")
-     if hasImageTextures and (textureAssetsLoaded or 0) > 0 then
-      addLabel("Текстурные файлы найдены и зарегистрированы локально.")
-     elseif hasImageTextures then
-      addLabel("Текстура есть в GLB, но executor не зарегистрировал её: проверь поддержку getcustomasset/getsynasset.")
-     else
-      addLabel("В GLB не обнаружена встроенная base-color текстура.")
+    local status = addLabel(name.." • запуск клиентской обработки…")
+    handImportJob = GLBReceiver.ImportAsync(actualPath, handle, CFrame.Angles(math.rad(90),0,0), false, nil,
+     function(phase, current, total, messageText)
+      if status and status.Parent then status.Text = name.." • "..tostring(phase).." • "..tostring(messageText) end
+     end,
+     function(ok, model, triangles, parts, hasImageTextures, textureAssetsLoaded)
+      if not status or not status.Parent then if model and typeof(model)=="Instance" then model:Destroy() end; handImportJob=nil; return end
+      if ok and model then
+       clearCosmeticReplacement()
+       activeCosmeticModel, activeCosmeticHandle = model, handle
+       status.Text = name.." • готово: "..tostring(triangles).." треугольников / "..tostring(parts).." частей"
+       addLabel("Модель отправлена в локальную визуальную сцену. Урон и хитбоксы не меняются.")
+       if hasImageTextures and (textureAssetsLoaded or 0)>0 then addLabel("Текстурные файлы зарегистрированы: "..tostring(textureAssetsLoaded))
+       elseif hasImageTextures then addLabel("Текстура найдена, но executor не зарегистрировал custom asset.")
+       else addLabel("В GLB нет base-color текстуры.") end
+      else
+       status.Text = name.." • ошибка: "..tostring(model)
+      end
+      handImportJob=nil
      end
-    else
-     addLabel("Cosmetic attach failed: "..tostring(ok and model or imported)..".")
-    end
+    )
    end,"LOCAL ONLY")
   end
  elseif tab=="Other" then
