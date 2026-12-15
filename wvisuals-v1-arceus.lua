@@ -289,26 +289,37 @@ end
 
 local hiddenCharacterParts = {}
 local hiddenHumanoidDisplayType
+local hiddenDescendantConnection
+local function hideOneCharacterItem(instance)
+    if activeCharacterModel and instance:IsDescendantOf(activeCharacterModel) then return end
+    if instance:IsA("BasePart") then
+        if not hiddenCharacterParts[instance] then
+            hiddenCharacterParts[instance] = {property = "LocalTransparencyModifier", value = instance.LocalTransparencyModifier}
+        end
+        instance.LocalTransparencyModifier = 1
+    elseif instance:IsA("Decal") or instance:IsA("Texture") then
+        if not hiddenCharacterParts[instance] then
+            hiddenCharacterParts[instance] = {property = "Transparency", value = instance.Transparency}
+        end
+        instance.Transparency = 1
+    end
+end
 local function hideCharacterLook(character, humanoid)
     table.clear(hiddenCharacterParts)
-    for _, descendant in ipairs(character:GetDescendants()) do
-        local isReplacementPart = activeCharacterModel and descendant:IsDescendantOf(activeCharacterModel)
-        if not isReplacementPart then
-            if descendant:IsA("BasePart") then
-                hiddenCharacterParts[descendant] = {property = "LocalTransparencyModifier", value = descendant.LocalTransparencyModifier}
-                descendant.LocalTransparencyModifier = 1
-            elseif descendant:IsA("Decal") or descendant:IsA("Texture") then
-                hiddenCharacterParts[descendant] = {property = "Transparency", value = descendant.Transparency}
-                descendant.Transparency = 1
-            end
-        end
-    end
+    if hiddenDescendantConnection then hiddenDescendantConnection:Disconnect(); hiddenDescendantConnection = nil end
+    for _, descendant in ipairs(character:GetDescendants()) do hideOneCharacterItem(descendant) end
+    hiddenDescendantConnection = character.DescendantAdded:Connect(function(descendant)
+        task.defer(function()
+            if character.Parent and descendant.Parent then hideOneCharacterItem(descendant) end
+        end)
+    end)
     if humanoid then
         hiddenHumanoidDisplayType = humanoid.DisplayDistanceType
         humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
     end
 end
 local function restoreCharacterLook()
+    if hiddenDescendantConnection then hiddenDescendantConnection:Disconnect(); hiddenDescendantConnection = nil end
     for instance, saved in pairs(hiddenCharacterParts) do
         if instance and instance.Parent then
             pcall(function() instance[saved.property] = saved.value end)
@@ -345,7 +356,7 @@ local function replaceCharacterWithGLB(name)
     local modelOffset = CFrame.new()
     if name == "Tung Tung Sahur" then
         -- Lay the long character down horizontally while retaining root-relative tracking.
-        modelOffset = CFrame.Angles(0, 0, math.rad(90))
+        modelOffset = CFrame.Angles(math.rad(90), 0, 0)
     end
     local ok, imported, model, triangles, parts, hasImageTextures, textureAssetsLoaded = pcall(function()
         return GLBReceiver.Import(path, root, modelOffset, false, 5.5)
