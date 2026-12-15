@@ -301,12 +301,12 @@ local function importGLBToHand(name)
         found, message, path = inspectLocalGLB(MODEL_FILES[name])
     end
     if not found or not path then addLabel(message or "GLB file not found."); return end
-    local ok, imported, model, triangles, parts, hasImageTextures = pcall(function()
+    local ok, imported, model, triangles, parts, hasImageTextures, textureAssetsLoaded = pcall(function()
         return GLBReceiver.Import(path, hand, CFrame.new(0,-0.25,-0.15) * CFrame.Angles(math.rad(90),0,math.rad(90)), false)
     end)
     if ok and imported and model then
         addLabel(name.." прикреплён к руке локально.")
-        if not hasImageTextures then addLabel("В GLB нет встроенной base-color текстуры.") end
+        if hasImageTextures and (textureAssetsLoaded or 0) == 0 then addLabel("Текстура найдена, но custom asset не зарегистрирован.") elseif not hasImageTextures then addLabel("В GLB нет base-color текстуры.") end
     else
         addLabel("GLB attach failed: "..tostring(ok and model or imported))
     end
@@ -340,7 +340,7 @@ local function replaceCharacterWithGLB(name)
     end
     if not found or not path then addLabel(message or "GLB file not found."); return end
 
-    local ok, imported, model = pcall(function()
+    local ok, imported, model, triangles, parts, hasImageTextures, textureAssetsLoaded = pcall(function()
         return GLBReceiver.Import(path, root, CFrame.new(), false, 5.5)
     end)
     if not ok or not imported or not model then
@@ -358,6 +358,8 @@ local function replaceCharacterWithGLB(name)
     end
     addLabel(name.." заменяет внешний вид персонажа локально. Модель закреплена за HumanoidRootPart.")
     addLabel("GLB отображается как единая модель; скелетная анимация исходного персонажа к нему не переносится.")
+    if hasImageTextures and (textureAssetsLoaded or 0) == 0 then addLabel("Текстура найдена в GLB, но executor не смог зарегистрировать image asset. Нужна поддержка getcustomasset/getsynasset.")
+    elseif not hasImageTextures then addLabel("В GLB не найдена base-color текстура.") end
 end
 
 local function setThirdPerson()
@@ -449,8 +451,10 @@ local function show(tab)
      clearCosmeticReplacement()
      activeCosmeticModel, activeCosmeticHandle = model, handle
      addLabel(name.." visual model attached to "..tool.Name..". Damage and hitboxes unchanged.")
-     if hasImageTextures then
-      addLabel("GLB содержит текстуру. Если она пустая, вероятно, executor не поддерживает custom assets либо формат изображения.")
+     if hasImageTextures and (textureAssetsLoaded or 0) > 0 then
+      addLabel("Текстурные файлы найдены и зарегистрированы локально.")
+     elseif hasImageTextures then
+      addLabel("Текстура есть в GLB, но executor не зарегистрировал её: проверь поддержку getcustomasset/getsynasset.")
      else
       addLabel("В GLB не обнаружена встроенная base-color текстура.")
      end
