@@ -342,8 +342,13 @@ local function replaceCharacterWithGLB(name)
     end
     if not found or not path then addLabel(message or "GLB file not found."); return end
 
+    local modelOffset = CFrame.new()
+    if name == "Tung Tung Sahur" then
+        -- Lay the long character down horizontally while retaining root-relative tracking.
+        modelOffset = CFrame.Angles(0, 0, math.rad(90))
+    end
     local ok, imported, model, triangles, parts, hasImageTextures, textureAssetsLoaded = pcall(function()
-        return GLBReceiver.Import(path, root, CFrame.new(), false, 5.5)
+        return GLBReceiver.Import(path, root, modelOffset, false, 5.5)
     end)
     if not ok or not imported or not model then
         addLabel("Character replacement failed: "..tostring(ok and model or imported))
