@@ -278,7 +278,10 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
             local hasImageTexture = pbr and pbr.baseColorTexture ~= nil
             if hasImageTexture then hasImageTextures = true end
             local colorAccessor = primitive.attributes and primitive.attributes.COLOR_0
-            local textureBytes, textureExt, textureSet = embeddedTexture(doc, bytes, primitive, path)
+            -- glTF bufferView offsets for embedded images are relative to the BIN chunk,
+            -- not to the complete GLB file (which also contains the 12-byte header and JSON chunk).
+            local binBytes = buffer.tostring(bin)
+            local textureBytes, textureExt, textureSet = embeddedTexture(doc, binBytes, primitive, path)
             local uvAccessor = primitive.attributes and primitive.attributes["TEXCOORD_" .. tostring(textureSet or 0)]
             local textureAsset
             local assetLoader = type(getcustomasset) == "function" and getcustomasset or getsynasset
@@ -377,7 +380,18 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
                 meshPart.CanQuery = false
                 meshPart.Massless = true
                 meshPart.Color = Color3.new(1, 1, 1)
-                if textureAsset and uvAccessor ~= nil then pcall(function() meshPart.TextureID = textureAsset end) end
+                if textureAsset and uvAccessor ~= nil then
+                    -- SurfaceAppearance is the supported material path for textured MeshParts.
+                    local appearance = Instance.new("SurfaceAppearance")
+                    local applied = pcall(function()
+                        appearance.ColorMap = textureAsset
+                        appearance.Parent = meshPart
+                    end)
+                    if not applied then
+                        appearance:Destroy()
+                        pcall(function() meshPart.TextureID = textureAsset end)
+                    end
+                end
                 meshPart.CFrame = targetCFrame
                 meshPart.Parent = model
                 if targetPart then
