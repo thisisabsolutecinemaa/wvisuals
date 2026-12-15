@@ -38,8 +38,11 @@ local function refreshRepoModels()
     local files, urls, textureUrls, all, chars, weapons = {}, {}, {}, {}, {}, {}
     local seen = {}
     for _, item in ipairs(data.tree) do
-        if item.type == "blob" and type(item.path) == "string" and item.path:lower():match("%.(png|jpe?g|webp)$") then
-            textureUrls[item.path:match("[^/]+$")] = item.path
+        if item.type == "blob" and type(item.path) == "string" then
+            local lowerPath = item.path:lower()
+            if lowerPath:match("%.png$") or lowerPath:match("%.jpg$") or lowerPath:match("%.jpeg$") or lowerPath:match("%.webp$") then
+                textureUrls[item.path:match("[^/]+$")] = item.path
+            end
         end
         if item.type == "blob" and type(item.path) == "string" and item.path:lower():match("%.glb$") then
             local filename = item.path:match("[^/]+$")
