@@ -348,9 +348,9 @@ local function show(tab)
  elseif tab=="Models Weapon" then
   addLabel("WEAPON LIBRARY • LOCAL COSMETIC SKIN")
   addButton("CHECK EQUIPPED WEAPON",function()
-   local tool, handle = findEquippedTool()
-   if tool then addLabel("Found Tool: "..tool.Name.." • Handle OK. Cosmetic-only replacement available.")
-   else addLabel("No equipped Tool with Handle. Equip the weapon first.") end
+   local tool, handle, reason = findEquippedTool()
+   if tool then addLabel("Recognized firearm: "..tool.Name.." • Handle OK.")
+   else addLabel(reason or "No recognized firearm equipped.") end
   end,"SCAN")
   addButton("Restore original weapon look",function()
    clearCosmeticReplacement()
