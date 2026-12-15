@@ -308,6 +308,7 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
     if type(readfile) ~= "function" then error("Executor не поддерживает readfile().") end
     local function checkpoint(phase, current, total, message)
         if job and job.cancelled then error("Импорт отменён пользователем.") end
+        if job then job.phase = phase end
         if job and type(job.progress) == "function" then
             pcall(job.progress, phase, current or 0, total or 1, message or phase)
         end
