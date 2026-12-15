@@ -341,7 +341,7 @@ local function replaceCharacterWithGLB(name)
     if not found or not path then addLabel(message or "GLB file not found."); return end
 
     local ok, imported, model, triangles, parts, hasImageTextures, textureAssetsLoaded = pcall(function()
-        return GLBReceiver.Import(path, root, CFrame.Angles(math.rad(-90), 0, 0), false, 5.5)
+        return GLBReceiver.Import(path, root, CFrame.Angles(math.rad(90), 0, 0), false, 5.5)
     end)
     if not ok or not imported or not model then
         addLabel("Character replacement failed: "..tostring(ok and model or imported))
@@ -446,7 +446,7 @@ local function show(tab)
     end
     if not found or not actualPath then addLabel(message or "GLB file path not resolved"); return end
     local ok, imported, model, triangles, parts, hasImageTextures = pcall(function()
-     return GLBReceiver.Import(actualPath, handle)
+     return GLBReceiver.Import(actualPath, handle, CFrame.Angles(math.rad(90), 0, 0), false)
     end)
     if ok and imported and model then
      clearCosmeticReplacement()
