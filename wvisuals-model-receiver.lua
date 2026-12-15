@@ -175,7 +175,10 @@ local function accessorUV(doc, bin, accessorIndex, vertexIndex, textureTransform
     local angle = tonumber(transform.rotation) or 0
     local c, sn = math.cos(angle), math.sin(angle)
     local ru, rv = su*c - sv*sn, su*sn + sv*c
-    return Vector2.new(ru + (offset[1] or 0), 1 - (rv + (offset[2] or 0)))
+    -- glTF TEXCOORD values are passed through unchanged in orientation.
+    -- Roblox EditableMesh UVs use the same normalized corner coordinates here;
+    -- flipping V moves atlas islands (faces/eyes/clothing) to unrelated regions.
+    return Vector2.new(ru + (offset[1] or 0), rv + (offset[2] or 0))
 end
 
 local function getEmbeddedTexture(doc, bytes, primitive)
@@ -405,7 +408,8 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
             local assetLoader = type(getcustomasset) == "function" and getcustomasset or getsynasset
             if textureBytes and type(writefile) == "function" and type(assetLoader) == "function" then
                 local modelTextureKey = tostring(path or "model"):gsub("[^%w_%-]", "_")
-                local texturePath = "wvisuals_texture_" .. modelTextureKey .. "_mat" .. tostring(primitive.material or 0) .. "." .. textureExt
+                local uniqueTextureKey = HttpService:GenerateGUID(false):gsub("[^%w]", "")
+                local texturePath = "wvisuals_texture_" .. modelTextureKey .. "_mat" .. tostring(primitive.material or 0) .. "_" .. uniqueTextureKey .. "." .. textureExt
                 if pcall(writefile, texturePath, textureBytes) then
                     local assetOK, assetUri = pcall(assetLoader, texturePath)
                     if assetOK and type(assetUri) == "string" then textureAsset = assetUri; textureAssetsLoaded += 1 end
@@ -462,12 +466,24 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
                         -- AddTriangle was created in 1,3,2 order. Fetch each face-corner UV
                         -- directly and write the matching source UV; this avoids UV seam/ID
                         -- reuse causing faces (especially eyes/mouth) to sample another island.
-                        local faceVertices = {ids[1], ids[3], ids[2]}
                         local sourceUVs = {cornerUVs[1], cornerUVs[3], cornerUVs[2]}
-                        for uvCorner = 1, 3 do
-                            local vertexId = faceVertices[uvCorner]
-                            local uvId = meshData:GetVertexFaceUV(vertexId, faceId)
-                            if uvId then meshData:SetUV(uvId, sourceUVs[uvCorner]) end
+                        -- Assign fresh UV IDs per face corner. This preserves atlas
+                        -- seams even when adjacent triangles share the same position.
+                        local uvIds = {
+                            meshData:AddUV(sourceUVs[1]),
+                            meshData:AddUV(sourceUVs[2]),
+                            meshData:AddUV(sourceUVs[3])
+                        }
+                        local uvSetOK = pcall(function()
+                            meshData:SetFaceUVs(faceId, uvIds)
+                        end)
+                        if not uvSetOK then
+                            -- Compatibility fallback for older EditableMesh implementations.
+                            local faceVertices = {ids[1], ids[3], ids[2]}
+                            for uvCorner = 1, 3 do
+                                local uvId = meshData:GetVertexFaceUV(faceVertices[uvCorner], faceId)
+                                if uvId then meshData:SetUV(uvId, sourceUVs[uvCorner]) end
+                            end
                         end
                     end
                 end
