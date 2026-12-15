@@ -198,7 +198,7 @@ local function quantizeColor(color, alpha, paletteSize)
     return Color3.new(r,g,b), ai / 3, ri..":"..gi..":"..bi..":"..ai
 end
 
-local function importFile(path, targetPart, targetOffset, hideTarget)
+local function importFile(path, targetPart, targetOffset, hideTarget, requestedTargetDimension)
     if type(readfile) ~= "function" then error("Executor не поддерживает readfile().") end
     local bytes = readfile(path)
     local doc, bin = parseGLB(bytes)
@@ -214,7 +214,7 @@ local function importFile(path, targetPart, targetOffset, hideTarget)
 
     local totalTriangles, totalParts = 0, 0
     local hasImageTextures = false
-    local targetLargestDimension = targetPart and 3.5 or TARGET_HEIGHT
+    local targetLargestDimension = tonumber(requestedTargetDimension) or (targetPart and 3.5 or TARGET_HEIGHT)
     local minV, maxV = Vector3.new(math.huge,math.huge,math.huge), Vector3.new(-math.huge,-math.huge,-math.huge)
 
     for _, mesh in ipairs(doc.meshes) do
@@ -370,8 +370,8 @@ local function importFile(path, targetPart, targetOffset, hideTarget)
 end
 
 local API = {}
-function API.Import(path, targetPart, targetOffset, hideTarget)
-    local model, triangles, parts, hasImageTextures = importFile(path, targetPart, targetOffset, hideTarget)
+function API.Import(path, targetPart, targetOffset, hideTarget, requestedTargetDimension)
+    local model, triangles, parts, hasImageTextures = importFile(path, targetPart, targetOffset, hideTarget, requestedTargetDimension)
     return true, model, triangles, parts, hasImageTextures
 end
 function API.SetColorPaletteSize(size)
