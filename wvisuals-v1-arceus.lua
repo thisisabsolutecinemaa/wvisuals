@@ -273,7 +273,9 @@ local function liveCharacter()
 end
 
 
+local handImportJob
 local function importGLBToHand(name)
+    if handImportJob and not handImportJob.done then addLabel("Другая задача GLB ещё выполняется."); return end
     local character = player.Character
     local hand = character and (character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm"))
     if not hand or not hand:IsA("BasePart") then addLabel("Правая рука Humanoid не найдена."); return end
@@ -281,20 +283,30 @@ local function importGLBToHand(name)
     if not loaded then addLabel("Receiver error: "..tostring(err)); return end
     local found, message, path = inspectLocalGLB(MODEL_FILES[name])
     if not found then
-        local installed, installMessage = installLocalGLBs()
+        local installed, installMessage = installLocalGLBs({name})
         if not installed then addLabel(tostring(message).." | "..tostring(installMessage)); return end
         found, message, path = inspectLocalGLB(MODEL_FILES[name])
     end
     if not found or not path then addLabel(message or "GLB file not found."); return end
-    local ok, imported, model, triangles, parts, hasImageTextures, textureAssetsLoaded = pcall(function()
-        return GLBReceiver.Import(path, hand, CFrame.new(0,-0.25,-0.15) * CFrame.Angles(math.rad(90),0,math.rad(90)), false)
-    end)
-    if ok and imported and model then
-        addLabel(name.." прикреплён к руке локально.")
-        if hasImageTextures and (textureAssetsLoaded or 0) == 0 then addLabel("Текстура найдена, но custom asset не зарегистрирован.") elseif not hasImageTextures then addLabel("В GLB нет base-color текстуры.") end
-    else
-        addLabel("GLB attach failed: "..tostring(ok and model or imported))
-    end
+    local status = addLabel(name.." • подготовка импорта…")
+    handImportJob = GLBReceiver.ImportAsync(path, hand,
+        CFrame.new(0,-0.25,-0.15) * CFrame.Angles(math.rad(90),0,math.rad(90)), false, nil,
+        function(phase, current, total, messageText)
+            if status and status.Parent then status.Text = name.." • "..tostring(phase).." • "..tostring(messageText) end
+        end,
+        function(ok, model, triangles, parts, hasImageTextures, textureAssetsLoaded, phase)
+            if not status or not status.Parent then return end
+            if ok and model then
+                status.Text = name.." • готово: "..tostring(triangles).." треугольников / "..tostring(parts).." частей"
+                if hasImageTextures and (textureAssetsLoaded or 0) == 0 then addLabel("Текстура найдена, но custom asset не зарегистрирован.")
+                elseif not hasImageTextures then addLabel("В GLB нет base-color текстуры.")
+                else addLabel("Материалы и текстуры применены на клиенте: "..tostring(textureAssetsLoaded)) end
+            else
+                status.Text = name.." • ошибка: "..tostring(model)
+            end
+            handImportJob = nil
+        end
+    )
 end
 
 local hiddenCharacterParts = {}
@@ -350,38 +362,61 @@ local function clearCharacterReplacement()
     activeCharacterModel = nil
 end
 
+local characterImportJob
 local function replaceCharacterWithGLB(name)
+    if characterImportJob and not characterImportJob.done then addLabel("Другая задача GLB ещё выполняется."); return end
     local character, humanoid, root = liveCharacter()
     if not character then return end
     local loaded, err = loadGLBReceiver()
     if not loaded then addLabel("Receiver error: "..tostring(err)); return end
     local found, message, path = inspectLocalGLB(MODEL_FILES[name])
     if not found then
-        local installed, installMessage = installLocalGLBs()
+        local installed, installMessage = installLocalGLBs({name})
         if not installed then addLabel(tostring(message).." | "..tostring(installMessage)); return end
         found, message, path = inspectLocalGLB(MODEL_FILES[name])
     end
     if not found or not path then addLabel(message or "GLB file not found."); return end
 
-    -- Shared orientation correction: imported character GLBs are laid horizontally.
-    -- Apply it to every character model instead of special-casing Tung Tung Sahur.
     local modelOffset = CFrame.Angles(math.rad(90), 0, 0)
-    local ok, imported, model, triangles, parts, hasImageTextures, textureAssetsLoaded = pcall(function()
-        return GLBReceiver.Import(path, root, modelOffset, false, 5.5)
-    end)
-    if not ok or not imported or not model then
-        addLabel("Character replacement failed: "..tostring(ok and model or imported))
-        return
-    end
-
-    clearCharacterReplacement()
-    activeCharacterModel = model
-    hideCharacterLook(character, humanoid)
-    addLabel(name.." заменяет внешний вид персонажа локально. Модель закреплена за HumanoidRootPart.")
-    addLabel("GLB отображается как единая модель; скелетная анимация исходного персонажа к нему не переносится.")
-    if hasImageTextures and (textureAssetsLoaded or 0) == 0 then addLabel("В GLB есть текстура, но executor не смог зарегистрировать image asset. Нужна поддержка getcustomasset/getsynasset.")
-    elseif hasImageTextures then addLabel("Текстуры GLB обработаны: "..tostring(textureAssetsLoaded).." материал(ов).")
-    else addLabel("В исходном GLB нет base-color изображения — нечего извлекать.") end
+    local status = addLabel(name.." • очередь обработки GLB…")
+    characterImportJob = GLBReceiver.ImportAsync(path, root, modelOffset, false, 5.5,
+        function(phase, current, total, messageText)
+            if status and status.Parent then
+                status.Text = name.." • "..tostring(phase).." • "..tostring(messageText)
+            end
+        end,
+        function(ok, model, triangles, parts, hasImageTextures, textureAssetsLoaded, phase)
+            if not status or not status.Parent then
+                if model and typeof(model) == "Instance" then model:Destroy() end
+                characterImportJob = nil
+                return
+            end
+            if not ok or not model then
+                status.Text = name.." • ошибка: "..tostring(model)
+                characterImportJob = nil
+                return
+            end
+            if player.Character ~= character or not root.Parent then
+                model:Destroy()
+                status.Text = name.." • персонаж изменился, импорт отменён."
+                characterImportJob = nil
+                return
+            end
+            clearCharacterReplacement()
+            activeCharacterModel = model
+            hideCharacterLook(character, humanoid)
+            status.Text = name.." • готово: "..tostring(triangles).." треугольников / "..tostring(parts).." частей"
+            addLabel("Объект обработан и отправлен в клиентскую визуальную сцену. Анимация GLB не переносится.")
+            if hasImageTextures and (textureAssetsLoaded or 0) == 0 then
+                addLabel("Изображения найдены, но executor не зарегистрировал texture asset.")
+            elseif hasImageTextures then
+                addLabel("Текстуры назначены: "..tostring(textureAssetsLoaded).." материалов.")
+            else
+                addLabel("В GLB нет base-color изображений.")
+            end
+            characterImportJob = nil
+        end
+    )
 end
 
 local function setThirdPerson()
