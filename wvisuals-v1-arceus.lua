@@ -362,7 +362,7 @@ local function importGLBToHand(name)
     end
     if not found or not path then addLabel(message or "GLB file not found."); return end
     local ok, imported, model = pcall(function()
-        return GLBReceiver.Import(path, hand, CFrame.new(0,-0.25,-0.15) * CFrame.Angles(math.rad(90),0,math.rad(90)))
+        return GLBReceiver.Import(path, hand, CFrame.new(0,-0.25,-0.15) * CFrame.Angles(math.rad(90),0,math.rad(90)), false)
     end)
     if ok and imported and model then
         addLabel(name.." закреплён на настоящей руке и следует анимации Humanoid.")
