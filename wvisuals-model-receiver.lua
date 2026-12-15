@@ -467,22 +467,16 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
                         -- directly and write the matching source UV; this avoids UV seam/ID
                         -- reuse causing faces (especially eyes/mouth) to sample another island.
                         local sourceUVs = {cornerUVs[1], cornerUVs[3], cornerUVs[2]}
-                        -- Assign fresh UV IDs per face corner. This preserves atlas
-                        -- seams even when adjacent triangles share the same position.
-                        local uvIds = {
-                            meshData:AddUV(sourceUVs[1]),
-                            meshData:AddUV(sourceUVs[2]),
-                            meshData:AddUV(sourceUVs[3])
-                        }
-                        local uvSetOK = pcall(function()
-                            meshData:SetFaceUVs(faceId, uvIds)
-                        end)
-                        if not uvSetOK then
-                            -- Compatibility fallback for older EditableMesh implementations.
-                            local faceVertices = {ids[1], ids[3], ids[2]}
-                            for uvCorner = 1, 3 do
-                                local uvId = meshData:GetVertexFaceUV(faceVertices[uvCorner], faceId)
-                                if uvId then meshData:SetUV(uvId, sourceUVs[uvCorner]) end
+                        -- Use EditableMesh's existing per-face-corner UV slots.
+                        -- AddUV() allocates 3 extra UV records per triangle and quickly
+                        -- exceeds Roblox's UV budget on detailed GLB models.
+                        local faceVertices = {ids[1], ids[3], ids[2]}
+                        for uvCorner = 1, 3 do
+                            local uvId = meshData:GetVertexFaceUV(faceVertices[uvCorner], faceId)
+                            if uvId then
+                                meshData:SetUV(uvId, sourceUVs[uvCorner])
+                            else
+                                error("Не удалось получить UV-слот для угла грани " .. tostring(uvCorner))
                             end
                         end
                     end
