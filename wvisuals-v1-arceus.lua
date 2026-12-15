@@ -309,149 +309,66 @@ local function addButton(text,callback,sub)
  b.MouseButton1Click:Connect(callback); return b
 end
 
--- Character Lab: all transforms/animations operate on a local preview clone.
-local previewModel, previewHumanoid, previewAnimator, previewTrack, previewWeapon
-local previewOffset = Vector3.new(0,0,-7)
-local previewRotation = Vector3.new(0,0,0)
-local previewScale = 1
-local previewAnimationId = ""
-
-local function removeCharacterPreview()
-    if previewTrack then pcall(function() previewTrack:Stop() end); previewTrack = nil end
-    if previewModel then pcall(function() previewModel:Destroy() end); previewModel = nil end
-    previewHumanoid, previewAnimator, previewWeapon = nil, nil, nil
-end
-
-local function updateCharacterPreview()
-    if not previewModel then return end
+-- Live character controls: no cloned preview and no animation asset IDs.
+local function liveCharacter()
     local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
     local root = character and character:FindFirstChild("HumanoidRootPart")
-    if not root then return end
-    local rotation = CFrame.Angles(math.rad(previewRotation.X), math.rad(previewRotation.Y), math.rad(previewRotation.Z))
-    previewModel:PivotTo(root.CFrame * CFrame.new(previewOffset) * rotation)
+    if not character or not humanoid or not root then
+        addLabel("Character / Humanoid ещё не загружен.")
+        return nil
+    end
+    return character, humanoid, root
 end
 
-local function createCharacterPreview()
-    removeCharacterPreview()
-    local character = player.Character
-    if not character then addLabel("Character ещё не загружен."); return end
-    local oldArchivable = character.Archivable
-    character.Archivable = true
-    local ok, clone = pcall(function() return character:Clone() end)
-    character.Archivable = oldArchivable
-    if not ok or not clone then addLabel("Не удалось создать локальную копию."); return end
-    for _, object in ipairs(clone:GetDescendants()) do
-        if object:IsA("Script") or object:IsA("LocalScript") then
-            object:Destroy()
-        elseif object:IsA("BasePart") then
-            object.CanCollide = false
-            object.CanTouch = false
-            object.CanQuery = false
-            object.Massless = true
-        end
-    end
-    local humanoid = clone:FindFirstChildOfClass("Humanoid")
-    local root = clone:FindFirstChild("HumanoidRootPart")
-    if not humanoid or not root then
-        clone:Destroy()
-        addLabel("Для Preview нужны Humanoid и HumanoidRootPart.")
-        return
-    end
-    root.Anchored = true
-    clone.Name = "WVisuals_CharacterPreview"
-    clone.Parent = workspace
-    previewModel, previewHumanoid = clone, humanoid
-    previewAnimator = humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator", humanoid)
-    previewOffset, previewRotation, previewScale = Vector3.new(0,0,-7), Vector3.new(0,0,0), 1
-    pcall(function() clone:ScaleTo(previewScale) end)
-    updateCharacterPreview()
-    addLabel("Preview создан. Оригинальный персонаж не изменяется.")
-end
-
-local function moveCharacterPreview(axis, amount)
-    if not previewModel then addLabel("Сначала создай Preview."); return end
+local function moveLive(axis, amount)
+    local character = liveCharacter()
+    if not character then return end
     local delta = Vector3.new(axis == "X" and amount or 0, axis == "Y" and amount or 0, axis == "Z" and amount or 0)
-    previewOffset = previewOffset + delta
-    updateCharacterPreview()
+    local ok = pcall(function() character:PivotTo(character:GetPivot() + delta) end)
+    addLabel(ok and ("Перемещение по "..axis.." выполнено локально.") or "Игра заблокировала перемещение.")
 end
 
-local function rotateCharacterPreview(axis, amount)
-    if not previewModel then addLabel("Сначала создай Preview."); return end
-    previewRotation = previewRotation + Vector3.new(axis == "X" and amount or 0, axis == "Y" and amount or 0, axis == "Z" and amount or 0)
-    updateCharacterPreview()
+local function rotateLive(axis, degrees)
+    local character, _, root = liveCharacter()
+    if not character then return end
+    local rot = CFrame.Angles(math.rad(axis == "X" and degrees or 0), math.rad(axis == "Y" and degrees or 0), math.rad(axis == "Z" and degrees or 0))
+    local ok = pcall(function() character:PivotTo(root.CFrame * rot) end)
+    addLabel(ok and "Поворот применён локально." or "Игра заблокировала поворот.")
 end
 
-local function scaleCharacterPreview(amount)
-    if not previewModel then addLabel("Сначала создай Preview."); return end
-    previewScale = math.clamp(previewScale + amount, 0.5, 2.5)
-    local ok = pcall(function() previewModel:ScaleTo(previewScale) end)
-    if ok then updateCharacterPreview(); addLabel("Preview scale: " .. string.format("%.2f", previewScale))
-    else addLabel("Эта модель не поддерживает ScaleTo.") end
-end
-
-local function playCharacterPreviewAnimation()
-    if not previewAnimator then addLabel("Сначала создай Preview."); return end
-    local id = tostring(previewAnimationId):gsub("[^0-9]", "")
-    if id == "" then addLabel("Введи числовой Animation ID."); return end
-    if previewTrack then pcall(function() previewTrack:Stop() end); previewTrack = nil end
-    local animation = Instance.new("Animation")
-    animation.AnimationId = "rbxassetid://" .. id
-    local ok, track = pcall(function() return previewAnimator:LoadAnimation(animation) end)
-    if ok and track then
-        previewTrack = track
-        track.Looped = true
-        track:Play()
-        addLabel("Анимация запущена на локальном Preview.")
-    else
-        addLabel("Не удалось загрузить анимацию. Проверь ID и права доступа.")
+local function scaleLive(amount)
+    local _, humanoid = liveCharacter()
+    if not humanoid then return end
+    local changed = false
+    for _, name in ipairs({"BodyHeightScale","BodyWidthScale","BodyDepthScale","HeadScale"}) do
+        local v = humanoid:FindFirstChild(name)
+        if v and v:IsA("NumberValue") then v.Value = math.clamp(v.Value + amount, 0.5, 2); changed = true end
     end
+    addLabel(changed and "Масштаб R15 изменён." or "Масштабирование недоступно для этого рига.")
 end
 
-local function attachVerticalPreviewWeapon(name)
-    if not previewModel then addLabel("Сначала создай Character Preview."); return end
-    local assetId = MODEL_IDS[name]
-    if not assetId then addLabel(name .. ": укажи Roblox Model Asset ID в MODEL_IDS."); return end
-    local hand = previewModel:FindFirstChild("RightHand", true) or previewModel:FindFirstChild("Right Arm", true)
-    if not hand or not hand:IsA("BasePart") then addLabel("Правая рука не найдена (R6/R15)."); return end
-    local ok, objects = pcall(function()
-        return game:GetObjects("rbxassetid://" .. tostring(assetId))
+local function importGLBToHand(name)
+    local character = player.Character
+    local hand = character and (character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm"))
+    if not hand or not hand:IsA("BasePart") then addLabel("Правая рука Humanoid не найдена."); return end
+    local loaded, err = loadGLBReceiver()
+    if not loaded then addLabel("Receiver error: "..tostring(err)); return end
+    local found, message, path = inspectLocalGLB(MODEL_FILES[name])
+    if not found then
+        local installed, installMessage = installLocalGLBs()
+        if not installed then addLabel(tostring(message).." | "..tostring(installMessage)); return end
+        found, message, path = inspectLocalGLB(MODEL_FILES[name])
+    end
+    if not found or not path then addLabel(message or "GLB file not found."); return end
+    local ok, imported, model = pcall(function()
+        return GLBReceiver.Import(path, hand, CFrame.new(0,-0.25,-0.15) * CFrame.Angles(math.rad(90),0,math.rad(90)))
     end)
-    if not ok or type(objects) ~= "table" or not objects[1] then
-        addLabel("Roblox не разрешил загрузить Model Asset.")
-        return
+    if ok and imported and model then
+        addLabel(name.." закреплён на настоящей руке и следует анимации Humanoid.")
+    else
+        addLabel("GLB attach failed: "..tostring(ok and model or imported))
     end
-    if previewWeapon then pcall(function() previewWeapon:Destroy() end); previewWeapon = nil end
-    local weapon = objects[1]
-    weapon.Parent = previewModel
-    local parts = {}
-    if weapon:IsA("BasePart") then table.insert(parts, weapon) end
-    for _, object in ipairs(weapon:GetDescendants()) do
-        if object:IsA("BasePart") then table.insert(parts, object) end
-    end
-    if #parts == 0 then weapon:Destroy(); addLabel("В модели оружия нет BasePart."); return end
-    local primary = weapon:IsA("Model") and (weapon.PrimaryPart or parts[1]) or parts[1]
-    if weapon:IsA("Model") then weapon.PrimaryPart = primary end
-    for _, part in ipairs(parts) do
-        part.Anchored = false
-        part.CanCollide, part.CanTouch, part.CanQuery = false, false, false
-        part.Massless = true
-    end
-    for _, object in ipairs(weapon:GetDescendants()) do
-        if object:IsA("Script") or object:IsA("LocalScript") then object:Destroy() end
-    end
-    local verticalGrip = CFrame.new(0, -0.25, -0.15) * CFrame.Angles(math.rad(90), 0, math.rad(90))
-    if weapon:IsA("Model") then weapon:PivotTo(hand.CFrame * verticalGrip)
-    else primary.CFrame = hand.CFrame * verticalGrip end
-    for _, part in ipairs(parts) do
-        if part ~= primary then
-            local inner = Instance.new("WeldConstraint")
-            inner.Part0, inner.Part1, inner.Parent = primary, part, primary
-        end
-    end
-    local weld = Instance.new("WeldConstraint")
-    weld.Part0, weld.Part1, weld.Parent = hand, primary, primary
-    previewWeapon = weapon
-    addLabel(name .. " закреплено вертикально на правой руке Preview.")
 end
 
 local function show(tab)
@@ -467,67 +384,26 @@ local function show(tab)
   addLabel("COLOR CORRECTION  •  5 PRESETS")
   for _,p in ipairs(corrections) do addButton(p[1],function() applyCC(p) end,"APPLY") end
  elseif tab=="Character" then
-  addLabel("CHARACTER LAB • LOCAL HUMANOID PREVIEW")
-  addButton("Create / refresh Preview",createCharacterPreview,"CLONE")
-  addButton("Remove Preview",removeCharacterPreview,"CLEAR")
-  addLabel("MOVE FULL HUMANOID • X / Y / Z")
+  addLabel("LIVE HUMANOID • РЕДАКТИРОВАНИЕ ТВОЕГО ПЕРСОНАЖА")
+  addLabel("Перемещение X / Y / Z")
   for _,axis in ipairs({"X","Y","Z"}) do
-   addButton("Move "..axis.." +0.5",function() moveCharacterPreview(axis,0.5) end,"+")
-   addButton("Move "..axis.." -0.5",function() moveCharacterPreview(axis,-0.5) end,"-")
+   addButton("Move "..axis.." +0.5",function() moveLive(axis,0.5) end,"+")
+   addButton("Move "..axis.." -0.5",function() moveLive(axis,-0.5) end,"-")
   end
-  addLabel("ROTATE FULL HUMANOID • X / Y / Z")
+  addLabel("Поворот X / Y / Z")
   for _,axis in ipairs({"X","Y","Z"}) do
-   addButton("Rotate "..axis.." +15°",function() rotateCharacterPreview(axis,15) end,"+")
-   addButton("Rotate "..axis.." -15°",function() rotateCharacterPreview(axis,-15) end,"-")
+   addButton("Rotate "..axis.." +15°",function() rotateLive(axis,15) end,"+")
+   addButton("Rotate "..axis.." -15°",function() rotateLive(axis,-15) end,"-")
   end
-  addLabel("SCALE")
-  addButton("Scale +0.1",function() scaleCharacterPreview(0.1) end,"+")
-  addButton("Scale -0.1",function() scaleCharacterPreview(-0.1) end,"-")
-  addLabel("ANIMATION • R6 / R15 (ASSET COMPATIBILITY REQUIRED)")
-  local animationBox = Instance.new("TextBox")
-  animationBox.Size = UDim2.new(1,-4,0,36)
-  animationBox.BackgroundColor3 = Color3.fromRGB(30,30,37)
-  animationBox.TextColor3 = Color3.new(1,1,1)
-  animationBox.PlaceholderText = "Animation ID (digits only)"
-  animationBox.Text = previewAnimationId
-  animationBox.ClearTextOnFocus = false
-  animationBox.Font = Enum.Font.Gotham
-  animationBox.TextSize = 13
-  animationBox.Parent = content
-  animationBox.FocusLost:Connect(function() previewAnimationId = animationBox.Text:gsub("[^0-9]","") end)
-  addButton("Play / loop animation",playCharacterPreviewAnimation,"PLAY")
-  addButton("Stop animation",function()
-   if previewTrack then pcall(function() previewTrack:Stop() end); previewTrack=nil end
-  end,"STOP")
-  addLabel("Ниже сохранены прежние функции GLB-библиотеки.")
-  addLabel("CHARACTER LIBRARY • GLB → STATIC OBJECT")
-  addButton("Install all GLB files",function()
-   local ok, message = installLocalGLBs()
-   addLabel(message)
-  end,"DOWNLOAD 4 FILES")
-  for _,name in ipairs({"Tung Tung Sahur","ОЗК / Hazmat"}) do
-   local filename = MODEL_FILES[name]
-   addButton("IMPORT  •  "..name,function()
-    local loaded, loadErr = loadGLBReceiver()
-    if not loaded then addLabel("Receiver error: "..tostring(loadErr)); return end
-    local ok, imported, model, triangles, parts = pcall(function()
-      local found, message, actualPath = inspectLocalGLB(filename)
-      if not found then
-        local installed, installMessage = installLocalGLBs()
-        if not installed then error(tostring(message) .. " | " .. tostring(installMessage)) end
-        found, message, actualPath = inspectLocalGLB(filename)
-      end
-      if not found or not actualPath then error(message or "GLB file path not resolved") end
-      return GLBReceiver.Import(actualPath)
-    end)
-    if ok and imported and model then addLabel("Imported "..name..": "..tostring(triangles).." triangles / "..tostring(parts).." MeshPart(s).")
-    else addLabel("GLB import failed: "..tostring(ok and model or imported)) end
-   end,"LOCAL GLB")
-  end
+  addLabel("Масштаб Humanoid • R15")
+  addButton("Scale +0.1",function() scaleLive(0.1) end,"+")
+  addButton("Scale -0.1",function() scaleLive(-0.1) end,"-")
+  addLabel("GLB-объекты крепятся к руке через Weld и следуют анимациям Humanoid. ID не нужны.")
+  addButton("Attach OЗК GLB to hand",function() importGLBToHand("ОЗК / Hazmat") end,"GLB")
  elseif tab=="Models Weapon" then
-  addLabel("PREVIEW WEAPON • VERTICAL RIGHT-HAND GRIP")
-  addButton("Attach AWP vertically",function() attachVerticalPreviewWeapon("AWP") end,"PREVIEW")
-  addButton("Attach AK-47 vertically",function() attachVerticalPreviewWeapon("AK-47") end,"PREVIEW")
+  addLabel("GLB WEAPON • VERTICAL GRIP ON LIVE HUMANOID")
+  addButton("Attach AWP vertically",function() importGLBToHand("AWP") end,"GLB")
+  addButton("Attach AK-47 vertically",function() importGLBToHand("AK-47") end,"GLB")
   addLabel("WEAPON LIBRARY • LOCAL COSMETIC SKIN")
   addButton("CHECK EQUIPPED WEAPON",function()
    local tool, handle, reason = findEquippedTool()
