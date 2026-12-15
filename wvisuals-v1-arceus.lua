@@ -249,7 +249,7 @@ local function addButton(text,callback,sub)
  b.MouseButton1Click:Connect(callback); return b
 end
 
--- Live character controls: no cloned preview and no animation asset IDs.
+-- Character replacement controls operate on the imported object, not Humanoid movement or scale.
 local function liveCharacter()
     local character = player.Character
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -261,31 +261,23 @@ local function liveCharacter()
     return character, humanoid, root
 end
 
-local function moveLive(axis, amount)
-    local character = liveCharacter()
-    if not character then return end
-    local delta = Vector3.new(axis == "X" and amount or 0, axis == "Y" and amount or 0, axis == "Z" and amount or 0)
-    local ok = pcall(function() character:PivotTo(character:GetPivot() + delta) end)
-    addLabel(ok and ("Перемещение по "..axis.." выполнено локально.") or "Игра заблокировала перемещение.")
-end
-
-local function rotateLive(axis, degrees)
-    local character, _, root = liveCharacter()
-    if not character then return end
-    local rot = CFrame.Angles(math.rad(axis == "X" and degrees or 0), math.rad(axis == "Y" and degrees or 0), math.rad(axis == "Z" and degrees or 0))
-    local ok = pcall(function() character:PivotTo(root.CFrame * rot) end)
-    addLabel(ok and "Поворот применён локально." or "Игра заблокировала поворот.")
-end
-
-local function scaleLive(amount)
-    local _, humanoid = liveCharacter()
-    if not humanoid then return end
-    local changed = false
-    for _, name in ipairs({"BodyHeightScale","BodyWidthScale","BodyDepthScale","HeadScale"}) do
-        local v = humanoid:FindFirstChild(name)
-        if v and v:IsA("NumberValue") then v.Value = math.clamp(v.Value + amount, 0.5, 2); changed = true end
+local characterObjectRotation = Vector3.new(0, 0, 0)
+local function rotateCharacterObject(axis, degrees)
+    if not activeCharacterModel or not activeCharacterModel.Parent then
+        addLabel("Сначала замени персонажа на ОЗК или Tung Tung Sahur.")
+        return
     end
-    addLabel(changed and "Масштаб R15 изменён." or "Масштабирование недоступно для этого рига.")
+    local delta = Vector3.new(axis == "X" and degrees or 0, axis == "Y" and degrees or 0, axis == "Z" and degrees or 0)
+    characterObjectRotation += delta
+    local character = player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not root then addLabel("HumanoidRootPart не найден."); return end
+    local ok = pcall(function()
+        local baseOffset = CFrame.Angles(math.rad(90), 0, 0)
+        local rotation = CFrame.Angles(math.rad(characterObjectRotation.X), math.rad(characterObjectRotation.Y), math.rad(characterObjectRotation.Z))
+        activeCharacterModel:PivotTo(root.CFrame * baseOffset * rotation)
+    end)
+    addLabel(ok and ("Поворот объекта по "..axis.." применён.") or "Не удалось повернуть объект.")
 end
 
 local function importGLBToHand(name)
@@ -325,6 +317,7 @@ local function clearCharacterReplacement()
     restoreCharacterLook()
     if activeCharacterModel then pcall(function() activeCharacterModel:Destroy() end) end
     activeCharacterModel = nil
+    characterObjectRotation = Vector3.new(0, 0, 0)
 end
 
 local function replaceCharacterWithGLB(name)
@@ -400,19 +393,17 @@ local function show(tab)
    addLabel("Оригинальный внешний вид персонажа восстановлен.")
   end,"RESTORE")
   addLabel("Локальная замена внешности; серверный персонаж не меняется.")
-  addLabel("Перемещение X / Y / Z")
+  addLabel("Поворот импортированного объекта")
   for _,axis in ipairs({"X","Y","Z"}) do
-   addButton("Move "..axis.." +0.5",function() moveLive(axis,0.5) end,"+")
-   addButton("Move "..axis.." -0.5",function() moveLive(axis,-0.5) end,"-")
+   addButton("Повернуть объект "..axis.." +15°",function() rotateCharacterObject(axis,15) end,"+")
+   addButton("Повернуть объект "..axis.." -15°",function() rotateCharacterObject(axis,-15) end,"-")
   end
-  addLabel("Поворот X / Y / Z")
-  for _,axis in ipairs({"X","Y","Z"}) do
-   addButton("Rotate "..axis.." +15°",function() rotateLive(axis,15) end,"+")
-   addButton("Rotate "..axis.." -15°",function() rotateLive(axis,-15) end,"-")
-  end
-  addLabel("Масштаб Humanoid • R15")
-  addButton("Scale +0.1",function() scaleLive(0.1) end,"+")
-  addButton("Scale -0.1",function() scaleLive(-0.1) end,"-")
+  addButton("Сбросить поворот объекта",function()
+   characterObjectRotation = Vector3.new(0,0,0)
+   local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+   if root and activeCharacterModel then pcall(function() activeCharacterModel:PivotTo(root.CFrame * CFrame.Angles(math.rad(90),0,0)) end) end
+   addLabel("Поворот объекта сброшен.")
+  end,"RESET")
  elseif tab=="Models Weapon" then
   addLabel("GLB WEAPON • LOCAL COSMETIC")
   addButton("Attach AWP vertically",function() importGLBToHand("AWP") end,"GLB")
