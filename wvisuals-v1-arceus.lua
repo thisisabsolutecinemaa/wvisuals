@@ -250,6 +250,7 @@ local function addButton(text,callback,sub)
 end
 
 -- Character replacement controls operate on the imported object, not Humanoid movement or scale.
+local activeCharacterModel
 local function liveCharacter()
     local character = player.Character
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -305,7 +306,6 @@ local function importGLBToHand(name)
 end
 
 local hiddenCharacterParts = {}
-local activeCharacterModel
 local function restoreCharacterLook()
     for part, oldValue in pairs(hiddenCharacterParts) do
         if part and part.Parent then pcall(function() part.LocalTransparencyModifier = oldValue end) end
