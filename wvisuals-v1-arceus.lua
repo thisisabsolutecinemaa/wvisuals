@@ -29,7 +29,7 @@ local MODEL_FILES = {
 }
 local MODEL_ORDER = {"Tung Tung Sahur","ОЗК / Hazmat","Joey","Oggy","AWP","AK-47"}
 local CHARACTER_MODEL_ORDER = {"ОЗК / Hazmat","Tung Tung Sahur","Joey","Oggy"}
-local RECEIVER_URL = "https://raw.githubusercontent.com/thisisabsolutecinemaa/wvisuals/main/wvisuals-model-receiver.lua?v=37fabb5"
+local RECEIVER_URL = "https://raw.githubusercontent.com/thisisabsolutecinemaa/wvisuals/main/wvisuals-model-receiver.lua?v=0a5c34f"
 local GLBReceiver
 local activeCosmeticModel, activeCosmeticHandle
 local WEAPON_HINTS = {"awp","ak","gun","rifle","weapon","pistol","shotgun","sniper","smg","m4","glock","deagle","revolver","kar98","mosin","scar","aug","mp5","vector"}
