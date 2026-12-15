@@ -76,14 +76,14 @@ local function getIndex(doc, bin, accessorIndex, itemIndex)
 end
 
 -- glTF COLOR_0 supports VEC3/VEC4 with float or normalized unsigned integers.
-local function accessorUV(doc, bin, accessorIndex, vertexIndex)
+local function accessorUV(doc, bin, accessorIndex, vertexIndex, textureTransform)
     local a = doc.accessors and doc.accessors[accessorIndex + 1]
-    if not a or a.type ~= "VEC2" then error("TEXCOORD_0 должен быть VEC2.") end
-    if a.sparse then error("Sparse TEXCOORD_0 пока не поддерживается.") end
+    if not a or a.type ~= "VEC2" then error("TEXCOORD должен быть VEC2.") end
+    if a.sparse then error("Sparse TEXCOORD accessors пока не поддерживаются.") end
     local view = doc.bufferViews and doc.bufferViews[(a.bufferView or -1) + 1]
-    if not view then error("Не найден bufferView TEXCOORD_0.") end
+    if not view then error("Не найден bufferView TEXCOORD.") end
     local componentSize = ({[5121]=1,[5123]=2,[5126]=4})[a.componentType]
-    if not componentSize then error("Неподдерживаемый тип TEXCOORD_0.") end
+    if not componentSize then error("Неподдерживаемый тип TEXCOORD.") end
     local stride = view.byteStride or (componentSize * 2)
     local base = (view.byteOffset or 0) + (a.byteOffset or 0) + vertexIndex * stride
     local u, v
@@ -96,7 +96,13 @@ local function accessorUV(doc, bin, accessorIndex, vertexIndex)
         u, v = readU16(bin, base), readU16(bin, base + 2)
         if a.normalized then u, v = u / 65535, v / 65535 end
     end
-    return Vector2.new(u, 1 - v)
+    local transform = textureTransform or {}
+    local scale, offset = transform.scale or {1,1}, transform.offset or {0,0}
+    local su, sv = u * (scale[1] or 1), v * (scale[2] or 1)
+    local angle = tonumber(transform.rotation) or 0
+    local c, sn = math.cos(angle), math.sin(angle)
+    local ru, rv = su*c - sv*sn, su*sn + sv*c
+    return Vector2.new(ru + (offset[1] or 0), 1 - (rv + (offset[2] or 0)))
 end
 
 local function getEmbeddedTexture(doc, bytes, primitive)
@@ -192,28 +198,29 @@ local function embeddedTexture(doc, bytes, primitive, glbPath)
     local image = texture and doc.images and doc.images[(texture.source or -1) + 1]
     if not image then return nil end
     local ext = (image.mimeType == "image/jpeg" or image.mimeType == "image/jpg") and "jpg" or "png"
+    local transform = (info.extensions or {}).KHR_texture_transform or {}
+    local texCoord = transform.texCoord or info.texCoord or 0
     if image.bufferView ~= nil then
         local view = doc.bufferViews and doc.bufferViews[image.bufferView + 1]
         if not view then return nil end
         local first = (view.byteOffset or 0) + 1
         local last = first + view.byteLength - 1
-        return bytes:sub(first, last), ext, info.texCoord or 0
+        return bytes:sub(first, last), ext, texCoord, transform
     end
     if type(image.uri) == "string" then
         if image.uri:sub(1,5) == "data:" then
             local imageBytes, dataExt = decodeImageDataUri(image.uri)
-            if imageBytes then return imageBytes, dataExt, info.texCoord or 0 end
+            if imageBytes then return imageBytes, dataExt, texCoord, transform end
         elseif image.uri:match("^https?://") then
             local ok, imageBytes = pcall(function() return game:HttpGet(image.uri) end)
             if ok and type(imageBytes) == "string" and #imageBytes > 8 then
-                return imageBytes, ext, info.texCoord or 0
+                return imageBytes, ext, texCoord, transform
             end
         elseif type(readfile) == "function" then
             local base = type(glbPath) == "string" and glbPath:match("^(.*[/\\\\])") or ""
-            local candidate = base .. image.uri
-            local ok, imageBytes = pcall(readfile, candidate)
+            local ok, imageBytes = pcall(readfile, base .. image.uri)
             if ok and type(imageBytes) == "string" and #imageBytes > 8 then
-                return imageBytes, ext, info.texCoord or 0
+                return imageBytes, ext, texCoord, transform
             end
         end
     end
@@ -304,7 +311,7 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
             -- glTF bufferView offsets for embedded images are relative to the BIN chunk,
             -- not to the complete GLB file (which also contains the 12-byte header and JSON chunk).
             local binBytes = buffer.tostring(bin)
-            local textureBytes, textureExt, textureSet = embeddedTexture(doc, binBytes, primitive, path)
+            local textureBytes, textureExt, textureSet, textureTransform = embeddedTexture(doc, binBytes, primitive, path)
             local uvAccessor = primitive.attributes and primitive.attributes["TEXCOORD_" .. tostring(textureSet or 0)]
             local textureAsset
             local assetLoader = type(getcustomasset) == "function" and getcustomasset or getsynasset
@@ -352,7 +359,7 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
                         end
                         cornerColors[corner + 1] = colorId
                         if textureAsset and uvAccessor ~= nil then
-                            local uv = accessorUV(doc, bin, uvAccessor, sourceIndex)
+                            local uv = accessorUV(doc, bin, uvAccessor, sourceIndex, textureTransform)
                             local uvKey = string.format("%.5f:%.5f", uv.X, uv.Y)
                             local uvId = uvCache[uvKey]
                             if not uvId and not uvOverflow then
