@@ -1,42 +1,28 @@
 # wvisuals v1
 
-Client-side visual menu for Roblox. The standalone Lua entry point targets executor-style client environments, but executor APIs vary and compatibility with Arceus X Neo is not guaranteed.
+Client-side visual menu for Roblox. Standalone Lua entry point for compatible client environments; executor APIs and game permissions vary.
 
-## Repository contents
+## Features
 
-- `wvisuals-v1-arceus.lua` — standalone visual menu.
-- `wvisuals-glb-loader.lua` — downloads the four GLB files into executor storage.
-- `wvisuals-model-receiver.lua` — receives a Roblox-uploaded Model Asset ID, uniformly scales it to fit the local character bounds, and places it in Workspace.
-- `tung_tung_tung_sahur.glb` — Tung Tung Sahur source model.
-- `worker-in-hazmat-suit.glb` — hazmat/OЗК source model.
-- `csgo_awp.glb` — AWP source model.
-- `ak47.glb` — AK-47 source model.
-
-## Features in the Lua menu
-
-- 20 Lighting/Bloom visual presets (these are post-processing presets, not GLSL shaders).
-- 20 Atmosphere fog presets plus animated rainbow fog.
+- 20 Lighting/Bloom visual presets.
+- 20 Atmosphere fog presets + animated rainbow fog.
 - 5 color-correction presets.
-- Character and weapon catalogs with local GLB file checks.
-- Optional local spawning of Roblox-uploaded models when valid asset IDs are configured in `MODEL_IDS`.
+- Character Lab: creates a local Humanoid preview clone with full-model X/Y/Z movement, X/Y/Z rotation, scale controls, and Animation ID playback.
+- Weapon preview: attaches Roblox-uploaded AWP / AK-47 models vertically to the preview character's right hand (R6/R15 name lookup).
+- Existing GLB library/import checks, cosmetic weapon preview, and 256/512/1024/2048 color-palette controls remain in the menu.
 
-## Important: local GLB limitation
+## Character Lab and weapon preview
 
-The four GLB files are stored in this repository. The script can check whether the executor exposes `isfile` and `readfile`, and can verify the GLB file signature. **That does not import the model into Roblox.** Roblox Luau has no supported runtime API for turning arbitrary local GLB vertex/index buffers into a MeshPart. Arceus X executor filesystem access, if available, only makes the bytes readable; it does not add a mesh importer to the Roblox engine.
+All Character Lab transforms and animations apply to a local preview clone, not the live player or server-owned characters. Create the preview first, then use the Character and Models Weapon tabs. Animation playback requires a valid Roblox Animation ID with permission to load.
 
-To display these models in a Roblox session, they must first be imported/uploaded as Roblox assets using a supported asset pipeline. Then put each numeric asset ID in the corresponding `MODEL_IDS` entry. The script's optional asset path uses `game:GetObjects`; availability and permissions depend on the game and executor. Spawned objects are client-side only and may not replicate to other players.
+To attach AWP or AK-47, import/upload the model through a supported Roblox asset workflow and set its numeric Model Asset ID in the `MODEL_IDS` table in `wvisuals-v1-arceus.lua`.
 
-## Loader and receiver
+## GLB limitation
 
-1. Run `wvisuals-glb-loader.lua` to download the GLB source files. This only stores the files locally; it does not create Roblox geometry.
-2. Import each GLB through Roblox's supported asset workflow and obtain its numeric Model Asset ID.
-3. Run `wvisuals-model-receiver.lua`, enter the Model Asset ID, and press **RECEIVE • SCALE • PLACE**.
-4. The receiver calculates the model and character bounding dimensions, chooses one uniform scale factor using the minimum X/Y/Z size ratio, and places the result near the local character in Workspace. This preserves proportions and fits the model within the character's overall bounding dimensions.
+The four GLB source assets are stored in this repository. Roblox Luau does not provide a supported runtime API to convert arbitrary local GLB vertex/index buffers into MeshParts. The GLB receiver can inspect/import only where the executor exposes the required file APIs and the receiver's supported conversion path; merely downloading a GLB does not guarantee it becomes Roblox geometry.
 
-The receiver requires `game:GetObjects` to be permitted for the asset and executor. Objects are client-side and may not replicate. It cannot receive raw local GLB bytes as Roblox geometry.
+To display a GLB model in-game, import it through a supported Roblox asset pipeline first, then use the resulting Roblox asset ID. Asset loading availability depends on Roblox permissions and the client environment. Client-created objects may not replicate to other players.
 
 ## Run
 
-Use the standalone `wvisuals-v1-arceus.lua` file in your compatible client executor. No Roblox Studio folders or ModuleScripts are required for this standalone entry point. Executor APIs differ, so test in a private experience first.
-
-The legacy Studio folder/module workflow is not included in this repository revision.
+Run `wvisuals-v1-arceus.lua` in a compatible client environment. Test in a private experience first. No claim is made that every executor API or game supports every feature.
