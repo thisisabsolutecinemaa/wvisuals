@@ -326,6 +326,7 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
     local model = Instance.new("Model")
     model.Name = "wvisuals_GLB_" .. path:gsub("[^%w_%-]", "_")
     model.Parent = targetPart and targetPart.Parent or Workspace
+    if job then job.model = model end
 
     local totalTriangles, totalParts = 0, 0
     local hasImageTextures, textureAssetsLoaded = false, 0
@@ -396,6 +397,7 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
             -- glTF bufferView offsets for embedded images are relative to the BIN chunk,
             -- not to the complete GLB file (which also contains the 12-byte header and JSON chunk).
             local binBytes = buffer.tostring(bin)
+            checkpoint("TEXTURE", totalParts, math.max(1, #meshInstances), "Извлечение изображений, материалов и UV")
             local textureBytes, textureExt, textureSet, textureTransform = embeddedTexture(doc, binBytes, primitive, path)
             local uvAccessor = primitive.attributes and primitive.attributes["TEXCOORD_" .. tostring(textureSet or 0)]
             local textureAsset
@@ -543,6 +545,10 @@ function API.ImportAsync(path, targetPart, targetOffset, hideTarget, requestedTa
         )
         job.done = true
         job.phase = ok and "DONE" or "ERROR"
+        if not ok and job.model then
+            pcall(function() job.model:Destroy() end)
+            job.model = nil
+        end
         if not ok and type(model) == "string" and string.find(model, "отменён", 1, true) then
             job.phase = "CANCELLED"
         end
