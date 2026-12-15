@@ -159,6 +159,45 @@ local function accessorColor(doc, bin, accessorIndex, vertexIndex)
     return values
 end
 
+
+local function accessorUV(doc, bin, accessorIndex, vertexIndex)
+    local a = doc.accessors and doc.accessors[accessorIndex + 1]
+    if not a or a.type ~= "VEC2" or a.componentType ~= 5126 then error("TEXCOORD должен быть VEC2 float32.") end
+    local view = doc.bufferViews and doc.bufferViews[(a.bufferView or -1) + 1]
+    if not view then error("Не найден bufferView TEXCOORD.") end
+    local offset = (view.byteOffset or 0) + (a.byteOffset or 0) + vertexIndex * (view.byteStride or 8)
+    return Vector2.new(readF32(bin, offset), 1 - readF32(bin, offset + 4))
+end
+
+local function embeddedTexture(doc, bytes, primitive)
+    local material = primitive.material ~= nil and doc.materials and doc.materials[primitive.material + 1]
+    local pbr = material and material.pbrMetallicRoughness
+    local info = pbr and pbr.baseColorTexture
+    if not info then return nil end
+    local texture = doc.textures and doc.textures[info.index + 1]
+    local image = texture and doc.images and doc.images[(texture.source or -1) + 1]
+    if not image or image.bufferView == nil then return nil end
+    local view = doc.bufferViews and doc.bufferViews[image.bufferView + 1]
+    if not view then return nil end
+    local first = (view.byteOffset or 0) + 1
+    local last = first + view.byteLength - 1
+    local ext = (image.mimeType == "image/jpeg" or image.mimeType == "image/jpg") and "jpg" or "png"
+    return bytes:sub(first, last), ext, info.texCoord or 0
+end
+
+local function quantizeColor(color, alpha, paletteSize)
+    local levels = math.max(2, math.floor((paletteSize / 4) ^ (1/3)))
+    local function q(v)
+        local n = math.floor(math.clamp(v, 0, 1) * (levels - 1) + 0.5)
+        return n / (levels - 1), n
+    end
+    local r, ri = q(color.R)
+    local g, gi = q(color.G)
+    local b, bi = q(color.B)
+    local ai = math.floor(math.clamp(alpha, 0, 1) * 3 + 0.5)
+    return Color3.new(r,g,b), ai / 3, ri..":"..gi..":"..bi..":"..ai
+end
+
 local function importFile(path, targetPart)
     if type(readfile) ~= "function" then error("Executor не поддерживает readfile().") end
     local bytes = readfile(path)
@@ -204,6 +243,17 @@ local function importFile(path, targetPart)
             local hasImageTexture = pbr and pbr.baseColorTexture ~= nil
             if hasImageTexture then hasImageTextures = true end
             local colorAccessor = primitive.attributes and primitive.attributes.COLOR_0
+            local textureBytes, textureExt, textureSet = embeddedTexture(doc, bytes, primitive)
+            local uvAccessor = primitive.attributes and primitive.attributes["TEXCOORD_" .. tostring(textureSet or 0)]
+            local textureAsset
+            local assetLoader = type(getcustomasset) == "function" and getcustomasset or getsynasset
+            if textureBytes and type(writefile) == "function" and type(assetLoader) == "function" then
+                local texturePath = "wvisuals_texture_" .. tostring(primitive.material or 0) .. "." .. textureExt
+                if pcall(writefile, texturePath, textureBytes) then
+                    local assetOK, assetUri = pcall(assetLoader, texturePath)
+                    if assetOK and type(assetUri) == "string" then textureAsset = assetUri end
+                end
+            end
 
             local remaining = MAX_TOTAL_TRIANGLES - totalTriangles
             if remaining <= 0 then break end
@@ -234,7 +284,8 @@ local function importFile(path, targetPart)
                     error("Roblox отказал в EditableMesh: лимит памяти/API. Уже создано треугольников: " .. tostring(totalTriangles))
                 end
                 for tri = chunkStart, chunkStart + chunkTriangles - 1 do
-                    local ids, cornerColors = {}, {}
+                    local ids, cornerColors, cornerUVs = {}, {}, {}
+                    local colorCache, uvCache = {}, {}
                     for corner = 0, 2 do
                         local sourceIndex = indexAccessor and getIndex(doc, bin, indexAccessor, tri * 3 + corner) or (tri * 3 + corner)
                         local p = (accessorPosition(doc, bin, posIndex, sourceIndex) - center) * scale
@@ -244,21 +295,28 @@ local function importFile(path, targetPart)
                             local vertexColor = accessorColor(doc, bin, colorAccessor, sourceIndex)
                             cr, cg, cb, ca = vertexColor[1], vertexColor[2], vertexColor[3], vertexColor[4] or 1
                         end
-                        cornerColors[corner + 1] = {
-                            Color3.new(
-                                math.clamp(cr * tint.R, 0, 1),
-                                math.clamp(cg * tint.G, 0, 1),
-                                math.clamp(cb * tint.B, 0, 1)
-                            ),
-                            math.clamp(ca * alpha, 0, 1)
-                        }
+                        local rawColor = Color3.new(math.clamp(cr * tint.R,0,1), math.clamp(cg * tint.G,0,1), math.clamp(cb * tint.B,0,1))
+                        local finalColor, finalAlpha, colorKey = quantizeColor(rawColor, math.clamp(ca * alpha,0,1), COLOR_PALETTE_SIZE)
+                        local colorId = colorCache[colorKey]
+                        if not colorId then
+                            colorId = meshData:AddColor(finalColor, finalAlpha)
+                            colorCache[colorKey] = colorId
+                        end
+                        cornerColors[corner + 1] = colorId
+                        if textureAsset and uvAccessor ~= nil then
+                            local uv = accessorUV(doc, bin, uvAccessor, sourceIndex)
+                            local uvKey = string.format("%.5f:%.5f", uv.X, uv.Y)
+                            local uvId = uvCache[uvKey]
+                            if not uvId then uvId = meshData:AddUV(uv); uvCache[uvKey] = uvId end
+                            cornerUVs[corner + 1] = uvId
+                        end
                     end
                     local faceId = meshData:AddTriangle(ids[1], ids[3], ids[2])
                     -- Face corner order follows AddTriangle(ids[1], ids[3], ids[2]).
-                    local c1 = meshData:AddColor(cornerColors[1][1], cornerColors[1][2])
-                    local c3 = meshData:AddColor(cornerColors[3][1], cornerColors[3][2])
-                    local c2 = meshData:AddColor(cornerColors[2][1], cornerColors[2][2])
-                    meshData:SetFaceColors(faceId, {c1, c3, c2})
+                    meshData:SetFaceColors(faceId, {cornerColors[1], cornerColors[3], cornerColors[2]})
+                    if textureAsset and #cornerUVs == 3 then
+                        meshData:SetFaceUVs(faceId, {cornerUVs[1], cornerUVs[3], cornerUVs[2]})
+                    end
                 end
 
                 local meshPart = AssetService:CreateMeshPartAsync(Content.fromObject(meshData), {
@@ -272,6 +330,7 @@ local function importFile(path, targetPart)
                 meshPart.CanQuery = false
                 meshPart.Massless = true
                 meshPart.Color = Color3.new(1, 1, 1)
+                if textureAsset and uvAccessor ~= nil then pcall(function() meshPart.TextureID = textureAsset end) end
                 meshPart.CFrame = targetCFrame
                 meshPart.Parent = model
                 if targetPart then
