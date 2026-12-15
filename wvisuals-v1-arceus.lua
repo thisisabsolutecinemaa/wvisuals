@@ -262,24 +262,6 @@ local function liveCharacter()
     return character, humanoid, root
 end
 
-local characterObjectRotation = Vector3.new(0, 0, 0)
-local function rotateCharacterObject(axis, degrees)
-    if not activeCharacterModel or not activeCharacterModel.Parent then
-        addLabel("Сначала замени персонажа на ОЗК или Tung Tung Sahur.")
-        return
-    end
-    local delta = Vector3.new(axis == "X" and degrees or 0, axis == "Y" and degrees or 0, axis == "Z" and degrees or 0)
-    characterObjectRotation += delta
-    local character = player.Character
-    local root = character and character:FindFirstChild("HumanoidRootPart")
-    if not root then addLabel("HumanoidRootPart не найден."); return end
-    local ok = pcall(function()
-        local baseOffset = CFrame.Angles(math.rad(90), 0, 0)
-        local rotation = CFrame.Angles(math.rad(characterObjectRotation.X), math.rad(characterObjectRotation.Y), math.rad(characterObjectRotation.Z))
-        activeCharacterModel:PivotTo(root.CFrame * baseOffset * rotation)
-    end)
-    addLabel(ok and ("Поворот объекта по "..axis.." применён.") or "Не удалось повернуть объект.")
-end
 
 local function importGLBToHand(name)
     local character = player.Character
@@ -306,18 +288,42 @@ local function importGLBToHand(name)
 end
 
 local hiddenCharacterParts = {}
+local hiddenHumanoidDisplayType
+local function hideCharacterLook(character, humanoid)
+    table.clear(hiddenCharacterParts)
+    for _, descendant in ipairs(character:GetDescendants()) do
+        if descendant:IsA("BasePart") then
+            hiddenCharacterParts[descendant] = {property = "LocalTransparencyModifier", value = descendant.LocalTransparencyModifier}
+            descendant.LocalTransparencyModifier = 1
+        elseif descendant:IsA("Decal") or descendant:IsA("Texture") then
+            hiddenCharacterParts[descendant] = {property = "Transparency", value = descendant.Transparency}
+            descendant.Transparency = 1
+        end
+    end
+    if humanoid then
+        hiddenHumanoidDisplayType = humanoid.DisplayDistanceType
+        humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+    end
+end
 local function restoreCharacterLook()
-    for part, oldValue in pairs(hiddenCharacterParts) do
-        if part and part.Parent then pcall(function() part.LocalTransparencyModifier = oldValue end) end
+    for instance, saved in pairs(hiddenCharacterParts) do
+        if instance and instance.Parent then
+            pcall(function() instance[saved.property] = saved.value end)
+        end
     end
     table.clear(hiddenCharacterParts)
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if humanoid and hiddenHumanoidDisplayType then
+        pcall(function() humanoid.DisplayDistanceType = hiddenHumanoidDisplayType end)
+    end
+    hiddenHumanoidDisplayType = nil
 end
 
 local function clearCharacterReplacement()
     restoreCharacterLook()
     if activeCharacterModel then pcall(function() activeCharacterModel:Destroy() end) end
     activeCharacterModel = nil
-    characterObjectRotation = Vector3.new(0, 0, 0)
 end
 
 local function replaceCharacterWithGLB(name)
@@ -334,7 +340,7 @@ local function replaceCharacterWithGLB(name)
     if not found or not path then addLabel(message or "GLB file not found."); return end
 
     local ok, imported, model, triangles, parts, hasImageTextures, textureAssetsLoaded = pcall(function()
-        return GLBReceiver.Import(path, root, CFrame.Angles(math.rad(90), 0, 0), false, 5.5)
+        return GLBReceiver.Import(path, root, CFrame.new(), false, 5.5)
     end)
     if not ok or not imported or not model then
         addLabel("Character replacement failed: "..tostring(ok and model or imported))
@@ -343,17 +349,12 @@ local function replaceCharacterWithGLB(name)
 
     clearCharacterReplacement()
     activeCharacterModel = model
-    for _, descendant in ipairs(character:GetDescendants()) do
-        local belongsToReplacement = activeCharacterModel and descendant:IsDescendantOf(activeCharacterModel)
-        if descendant:IsA("BasePart") and descendant ~= root and not belongsToReplacement then
-            hiddenCharacterParts[descendant] = descendant.LocalTransparencyModifier
-            descendant.LocalTransparencyModifier = 1
-        end
-    end
+    hideCharacterLook(character, humanoid)
     addLabel(name.." заменяет внешний вид персонажа локально. Модель закреплена за HumanoidRootPart.")
     addLabel("GLB отображается как единая модель; скелетная анимация исходного персонажа к нему не переносится.")
-    if hasImageTextures and (textureAssetsLoaded or 0) == 0 then addLabel("Текстура найдена в GLB, но executor не смог зарегистрировать image asset. Нужна поддержка getcustomasset/getsynasset.")
-    elseif not hasImageTextures then addLabel("В GLB не найдена base-color текстура.") end
+    if hasImageTextures and (textureAssetsLoaded or 0) == 0 then addLabel("В GLB есть текстура, но executor не смог зарегистрировать image asset. Нужна поддержка getcustomasset/getsynasset.")
+    elseif hasImageTextures then addLabel("Текстуры GLB обработаны: "..tostring(textureAssetsLoaded).." материал(ов).")
+    else addLabel("В исходном GLB нет base-color изображения — нечего извлекать.") end
 end
 
 local function setThirdPerson()
@@ -392,18 +393,8 @@ local function show(tab)
    clearCharacterReplacement()
    addLabel("Оригинальный внешний вид персонажа восстановлен.")
   end,"RESTORE")
-  addLabel("Локальная замена внешности; серверный персонаж не меняется.")
-  addLabel("Поворот импортированного объекта")
-  for _,axis in ipairs({"X","Y","Z"}) do
-   addButton("Повернуть объект "..axis.." +15°",function() rotateCharacterObject(axis,15) end,"+")
-   addButton("Повернуть объект "..axis.." -15°",function() rotateCharacterObject(axis,-15) end,"-")
-  end
-  addButton("Сбросить поворот объекта",function()
-   characterObjectRotation = Vector3.new(0,0,0)
-   local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-   if root and activeCharacterModel then pcall(function() activeCharacterModel:PivotTo(root.CFrame * CFrame.Angles(math.rad(90),0,0)) end) end
-   addLabel("Поворот объекта сброшен.")
-  end,"RESET")
+  addLabel("Модель следует за поворотом HumanoidRootPart автоматически; ручного поворота нет.")
+  addLabel("После установки GLB исходные части тела, лицо и аксессуары скрываются локально.")
  elseif tab=="Models Weapon" then
   addLabel("GLB WEAPON • LOCAL COSMETIC")
   addButton("Attach AWP vertically",function() importGLBToHand("AWP") end,"GLB")
