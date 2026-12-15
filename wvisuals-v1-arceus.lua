@@ -484,7 +484,7 @@ local function show(tab)
   addButton("Reset Fog",resetEffects,"RESET")
  elseif tab=="Character" then
   addLabel("LOCAL CHARACTER • GLB REPLACEMENT")
-  addLabel("AVAILABLE MODELS • 4 CHARACTER GLB")
+  addLabel("CHARACTER / OBJECT GLB • AUTO DISCOVERY")
   for _,modelName in ipairs(CHARACTER_MODEL_ORDER) do
    addButton("Replace character • "..modelName,function()
     replaceCharacterWithGLB(modelName)
@@ -524,8 +524,8 @@ local function show(tab)
   addButton("Install all GLB files",function()
    local ok, message = installLocalGLBs()
    addLabel(message)
-  end,"DOWNLOAD 6 FILES")
-  for _,name in ipairs({"AWP","AK-47"}) do
+  end,"DOWNLOAD ALL")
+  for _,name in ipairs(WEAPON_MODEL_ORDER) do
    local filename = MODEL_FILES[name]
    addButton("COSMETIC REPLACE • "..name,function()
     if handImportJob and not handImportJob.done then addLabel("Другая задача GLB ещё выполняется."); return end
