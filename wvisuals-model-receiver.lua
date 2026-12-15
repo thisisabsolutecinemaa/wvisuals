@@ -6,6 +6,7 @@ local HttpService = game:GetService("HttpService")
 local Workspace = game:GetService("Workspace")
 local MAX_TOTAL_TRIANGLES = 300000
 local MAX_TRIANGLES_PER_MESH = 20000
+local COLOR_PALETTE_SIZE = 1024
 local TARGET_HEIGHT = 5
 local player = Players.LocalPlayer
 
@@ -75,6 +76,61 @@ local function getIndex(doc, bin, accessorIndex, itemIndex)
 end
 
 -- glTF COLOR_0 supports VEC3/VEC4 with float or normalized unsigned integers.
+local function accessorUV(doc, bin, accessorIndex, vertexIndex)
+    local a = doc.accessors and doc.accessors[accessorIndex + 1]
+    if not a or a.type ~= "VEC2" then error("TEXCOORD_0 должен быть VEC2.") end
+    if a.sparse then error("Sparse TEXCOORD_0 пока не поддерживается.") end
+    local view = doc.bufferViews and doc.bufferViews[(a.bufferView or -1) + 1]
+    if not view then error("Не найден bufferView TEXCOORD_0.") end
+    local componentSize = ({[5121]=1,[5123]=2,[5126]=4})[a.componentType]
+    if not componentSize then error("Неподдерживаемый тип TEXCOORD_0.") end
+    local stride = view.byteStride or (componentSize * 2)
+    local base = (view.byteOffset or 0) + (a.byteOffset or 0) + vertexIndex * stride
+    local u, v
+    if a.componentType == 5126 then
+        u, v = readF32(bin, base), readF32(bin, base + 4)
+    elseif a.componentType == 5121 then
+        u, v = readU8(bin, base), readU8(bin, base + 1)
+        if a.normalized then u, v = u / 255, v / 255 end
+    else
+        u, v = readU16(bin, base), readU16(bin, base + 2)
+        if a.normalized then u, v = u / 65535, v / 65535 end
+    end
+    return Vector2.new(u, 1 - v)
+end
+
+local function getEmbeddedTexture(doc, bytes, primitive)
+    local material = primitive.material ~= nil and doc.materials and doc.materials[primitive.material + 1] or nil
+    local pbr = material and material.pbrMetallicRoughness
+    local textureInfo = pbr and pbr.baseColorTexture
+    if not textureInfo then return nil end
+    local texture = doc.textures and doc.textures[(textureInfo.index or -1) + 1]
+    local image = texture and doc.images and doc.images[(texture.source or -1) + 1]
+    if not image then return nil end
+    if image.bufferView ~= nil then
+        local view = doc.bufferViews and doc.bufferViews[image.bufferView + 1]
+        if not view then return nil end
+        local first = (view.byteOffset or 0) + 1
+        local last = first + view.byteLength - 1
+        local ext = (image.mimeType == "image/jpeg" or image.mimeType == "image/jpg") and "jpg" or "png"
+        return bytes:sub(first, last), ext, textureInfo.texCoord or 0
+    end
+    return nil
+end
+
+local function quantizeColor(color, alpha, paletteSize)
+    local levels = math.max(2, math.floor(paletteSize ^ (1/3)))
+    local function q(v)
+        local n = math.floor(math.clamp(v, 0, 1) * (levels - 1) + 0.5)
+        return n / (levels - 1), n
+    end
+    local r, ri = q(color.R)
+    local g, gi = q(color.G)
+    local b, bi = q(color.B)
+    local ai = math.floor(math.clamp(alpha, 0, 1) * 15 + 0.5)
+    return Color3.new(r,g,b), ai / 15, tostring(ri)..":"..tostring(gi)..":"..tostring(bi)..":"..tostring(ai)
+end
+
 local function accessorColor(doc, bin, accessorIndex, vertexIndex)
     local a = doc.accessors and doc.accessors[accessorIndex + 1]
     if not a or (a.type ~= "VEC3" and a.type ~= "VEC4") then
@@ -248,7 +304,7 @@ function API.Import(path, targetPart)
     return true, model, triangles, parts, hasImageTextures
 end
 function API.GetLimits()
-    return { totalTriangles = MAX_TOTAL_TRIANGLES, trianglesPerMesh = MAX_TRIANGLES_PER_MESH }
+    return { totalTriangles = MAX_TOTAL_TRIANGLES, trianglesPerMesh = MAX_TRIANGLES_PER_MESH, colorPalette = COLOR_PALETTE_SIZE }
 end
 function API.CanImport()
     return type(readfile) == "function"
