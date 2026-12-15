@@ -25,12 +25,6 @@ local MODEL_FILES = {
     ["AWP"] = "csgo_awp.glb",
     ["AK-47"] = "ak47.glb",
 }
-local MODEL_IDS = {
-    ["Tung Tung Sahur"] = nil,
-    ["ОЗК / Hazmat"] = nil,
-    ["AWP"] = nil,
-    ["AK-47"] = nil,
-}
 local RECEIVER_URL = "https://raw.githubusercontent.com/thisisabsolutecinemaa/wvisuals/main/wvisuals-model-receiver.lua"
 local GLBReceiver
 local activeCosmeticModel, activeCosmeticHandle
@@ -158,26 +152,6 @@ local function installLocalGLBs()
         return true, "Установлено GLB-файлов: " .. tostring(installed) .. ". Они сохранены в файловой папке executor."
     end
     return installed > 0, "Установлено: " .. tostring(installed) .. "/4. Не удалось: " .. table.concat(failed, ", ")
-end
-
-local function spawnRobloxAsset(name, assetId)
-    if not assetId then return false, "Для " .. name .. " не задан Roblox Asset ID." end
-    local ok, objects = pcall(function()
-        return game:GetObjects("rbxassetid://" .. tostring(assetId))
-    end)
-    if not ok or type(objects) ~= "table" or not objects[1] then
-        return false, "Roblox не разрешил загрузить Asset ID " .. tostring(assetId) .. "."
-    end
-    local model = objects[1]
-    model.Parent = workspace
-    local character = player.Character
-    local root = character and character:FindFirstChild("HumanoidRootPart")
-    if root and model:IsA("Model") then
-        pcall(function() model:PivotTo(root.CFrame * CFrame.new(4,0,-5)) end)
-    elseif root and model:IsA("BasePart") then
-        model.CFrame = root.CFrame * CFrame.new(4,0,-5)
-    end
-    return true, name .. " добавлен локально из Roblox Asset."
 end
 
 local shaders = {
@@ -451,7 +425,7 @@ local function show(tab)
     if ok and imported and model then
      clearCosmeticReplacement()
      activeCosmeticModel, activeCosmeticHandle = model, handle
-     addLabel(name.." cosmetic preview attached to "..tool.Name..". Damage and hitboxes unchanged.")
+     addLabel(name.." visual model attached to "..tool.Name..". Damage and hitboxes unchanged.")
      if hasImageTextures then addLabel("Embedded PNG/JPG texture detected: importer attempts local image + UV mapping. If the executor blocks custom assets, only material/vertex colors remain.") end
     else
      addLabel("Cosmetic attach failed: "..tostring(ok and model or imported)..". Previous cosmetic was kept.")
