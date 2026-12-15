@@ -283,7 +283,8 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
             local textureAsset
             local assetLoader = type(getcustomasset) == "function" and getcustomasset or getsynasset
             if textureBytes and type(writefile) == "function" and type(assetLoader) == "function" then
-                local texturePath = "wvisuals_texture_" .. tostring(primitive.material or 0) .. "." .. textureExt
+                local modelTextureKey = tostring(glbPath or "model"):gsub("[^%w_%-]", "_")
+                local texturePath = "wvisuals_texture_" .. modelTextureKey .. "_mat" .. tostring(primitive.material or 0) .. "." .. textureExt
                 if pcall(writefile, texturePath, textureBytes) then
                     local assetOK, assetUri = pcall(assetLoader, texturePath)
                     if assetOK and type(assetUri) == "string" then textureAsset = assetUri; textureAssetsLoaded += 1 end
