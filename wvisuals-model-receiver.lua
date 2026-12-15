@@ -4,7 +4,7 @@ local Players = game:GetService("Players")
 local AssetService = game:GetService("AssetService")
 local HttpService = game:GetService("HttpService")
 local Workspace = game:GetService("Workspace")
-local MAX_TOTAL_TRIANGLES = 50000
+local MAX_TOTAL_TRIANGLES = 300000
 local MAX_TRIANGLES_PER_MESH = 20000
 local TARGET_HEIGHT = 5
 local player = Players.LocalPlayer
@@ -74,7 +74,35 @@ local function getIndex(doc, bin, accessorIndex, itemIndex)
     return value
 end
 
-local function importFile(path)
+-- glTF COLOR_0 supports VEC3/VEC4 with float or normalized unsigned integers.
+local function accessorColor(doc, bin, accessorIndex, vertexIndex)
+    local a = doc.accessors and doc.accessors[accessorIndex + 1]
+    if not a or (a.type ~= "VEC3" and a.type ~= "VEC4") then
+        error("COLOR_0 должен быть VEC3 или VEC4.")
+    end
+    if a.sparse then error("Sparse COLOR_0 accessors пока не поддерживаются.") end
+    local view = doc.bufferViews and doc.bufferViews[(a.bufferView or -1) + 1]
+    if not view then error("Не найден bufferView COLOR_0.") end
+    local componentSize = ({[5121]=1,[5123]=2,[5126]=4})[a.componentType]
+    if not componentSize then error("Неподдерживаемый тип COLOR_0: " .. tostring(a.componentType)) end
+    local componentCount = a.type == "VEC4" and 4 or 3
+    local stride = view.byteStride or (componentSize * componentCount)
+    local base = (view.byteOffset or 0) + (a.byteOffset or 0) + vertexIndex * stride
+    local values = {}
+    for i = 0, componentCount - 1 do
+        local offset = base + i * componentSize
+        local value
+        if a.componentType == 5121 then value = readU8(bin, offset)
+        elseif a.componentType == 5123 then value = readU16(bin, offset)
+        else value = readF32(bin, offset) end
+        if a.normalized and a.componentType == 5121 then value = value / 255
+        elseif a.normalized and a.componentType == 5123 then value = value / 65535 end
+        values[i + 1] = math.clamp(value, 0, 1)
+    end
+    return values
+end
+
+local function importFile(path, targetPart)
     if type(readfile) ~= "function" then error("Executor не поддерживает readfile().") end
     local bytes = readfile(path)
     local doc, bin = parseGLB(bytes)
@@ -82,12 +110,14 @@ local function importFile(path)
 
     local character = player.Character
     local root = character and character:FindFirstChild("HumanoidRootPart")
-    local targetCFrame = root and (root.CFrame * CFrame.new(0, 0, -7)) or CFrame.new(0, 5, 0)
+    if targetPart and not targetPart:IsA("BasePart") then error("Цель косметической привязки не является BasePart.") end
+    local targetCFrame = targetPart and targetPart.CFrame or (root and (root.CFrame * CFrame.new(0, 0, -7)) or CFrame.new(0, 5, 0))
     local model = Instance.new("Model")
     model.Name = "wvisuals_GLB_" .. path:gsub("[^%w_%-]", "_")
-    model.Parent = Workspace
+    model.Parent = targetPart and targetPart.Parent or Workspace
 
     local totalTriangles, totalParts = 0, 0
+    local hasImageTextures = false
     local minV, maxV = Vector3.new(math.huge,math.huge,math.huge), Vector3.new(-math.huge,-math.huge,-math.huge)
 
     for _, mesh in ipairs(doc.meshes) do
@@ -114,6 +144,8 @@ local function importFile(path)
             )
             local alpha = math.clamp(tonumber(factor[4]) or 1, 0, 1)
             local hasImageTexture = pbr and pbr.baseColorTexture ~= nil
+            if hasImageTexture then hasImageTextures = true end
+            local colorAccessor = primitive.attributes and primitive.attributes.COLOR_0
 
             local remaining = MAX_TOTAL_TRIANGLES - totalTriangles
             if remaining <= 0 then break end
@@ -144,16 +176,31 @@ local function importFile(path)
                     error("Roblox отказал в EditableMesh: лимит памяти/API. Уже создано треугольников: " .. tostring(totalTriangles))
                 end
                 for tri = chunkStart, chunkStart + chunkTriangles - 1 do
-                    local ids = {}
+                    local ids, cornerColors = {}, {}
                     for corner = 0, 2 do
                         local sourceIndex = indexAccessor and getIndex(doc, bin, indexAccessor, tri * 3 + corner) or (tri * 3 + corner)
                         local p = (accessorPosition(doc, bin, posIndex, sourceIndex) - center) * scale
                         ids[corner + 1] = meshData:AddVertex(p)
+                        local cr, cg, cb, ca = 1, 1, 1, 1
+                        if colorAccessor ~= nil then
+                            local vertexColor = accessorColor(doc, bin, colorAccessor, sourceIndex)
+                            cr, cg, cb, ca = vertexColor[1], vertexColor[2], vertexColor[3], vertexColor[4] or 1
+                        end
+                        cornerColors[corner + 1] = {
+                            Color3.new(
+                                math.clamp(cr * tint.R, 0, 1),
+                                math.clamp(cg * tint.G, 0, 1),
+                                math.clamp(cb * tint.B, 0, 1)
+                            ),
+                            math.clamp(ca * alpha, 0, 1)
+                        }
                     end
                     local faceId = meshData:AddTriangle(ids[1], ids[3], ids[2])
-                    -- Preserve glTF material baseColorFactor as real vertex colors.
-                    local colorId = meshData:AddColor(tint, alpha)
-                    meshData:SetFaceColors(faceId, {colorId, colorId, colorId})
+                    -- Face corner order follows AddTriangle(ids[1], ids[3], ids[2]).
+                    local c1 = meshData:AddColor(cornerColors[1][1], cornerColors[1][2])
+                    local c3 = meshData:AddColor(cornerColors[3][1], cornerColors[3][2])
+                    local c2 = meshData:AddColor(cornerColors[2][1], cornerColors[2][2])
+                    meshData:SetFaceColors(faceId, {c1, c3, c2})
                 end
 
                 local meshPart = AssetService:CreateMeshPartAsync(Content.fromObject(meshData), {
@@ -161,10 +208,20 @@ local function importFile(path)
                     RenderFidelity = Enum.RenderFidelity.Performance
                 })
                 meshPart.Name = "GLB_Mesh_" .. tostring(totalParts + 1)
-                meshPart.Anchored = true
+                meshPart.Anchored = targetPart == nil
                 meshPart.CanCollide = false
+                meshPart.CanTouch = false
+                meshPart.CanQuery = false
+                meshPart.Massless = true
+                meshPart.Color = Color3.new(1, 1, 1)
                 meshPart.CFrame = targetCFrame
                 meshPart.Parent = model
+                if targetPart then
+                    local weld = Instance.new("WeldConstraint")
+                    weld.Part0 = targetPart
+                    weld.Part1 = meshPart
+                    weld.Parent = meshPart
+                end
                 totalTriangles += chunkTriangles
                 totalParts += 1
                 chunkStart += chunkTriangles
@@ -177,13 +234,17 @@ local function importFile(path)
     end
 
     if totalParts == 0 then model:Destroy(); error("Не найдено подходящей треугольной геометрии.") end
-    return model, totalTriangles, totalParts
+    if targetPart then
+        targetPart.LocalTransparencyModifier = 1
+        model.Name = "wvisuals_Cosmetic_" .. path:gsub("[^%w_%-]", "_")
+    end
+    return model, totalTriangles, totalParts, hasImageTextures
 end
 
 local API = {}
-function API.Import(path)
-    local model, triangles, parts = importFile(path)
-    return true, model, triangles, parts
+function API.Import(path, targetPart)
+    local model, triangles, parts, hasImageTextures = importFile(path, targetPart)
+    return true, model, triangles, parts, hasImageTextures
 end
 function API.GetLimits()
     return { totalTriangles = MAX_TOTAL_TRIANGLES, trianglesPerMesh = MAX_TRIANGLES_PER_MESH }
