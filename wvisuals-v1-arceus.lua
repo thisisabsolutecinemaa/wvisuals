@@ -24,7 +24,7 @@ local MODEL_FILES, MODEL_URLS, TEXTURE_URLS = {}, {}, {}
 local MODEL_ORDER, CHARACTER_MODEL_ORDER, WEAPON_MODEL_ORDER = {}, {}, {}
 local RECEIVER_URL = "https://raw.githubusercontent.com/thisisabsolutecinemaa/wvisuals/main/wvisuals-model-receiver.lua?v=0a5c34f"
 local GLBReceiver
-local activeCosmeticModel, activeCosmeticHandle
+local activeCosmeticModel, activeCosmeticHandle, activeCosmeticTool
 local WEAPON_HINTS = {"awp","ak","gun","rifle","weapon","pistol","shotgun","sniper","smg","m4","glock","deagle","revolver","kar98","mosin","scar","aug","mp5","vector"}
 local NON_WEAPON_HINTS = {"lantern","flashlight","torch","lamp","medkit","bandage","food","toolbox","radio"}
 local MODEL_CATALOG_URL = "https://api.github.com/repos/thisisabsolutecinemaa/wvisuals/git/trees/main?recursive=1"
@@ -97,10 +97,32 @@ local function findEquippedTool()
     end
     return nil, nil, "No recognizable firearm Tool found. Lanterns and generic Tools are rejected."
 end
+local hiddenWeaponItems = {}
+local function restoreOriginalWeapon()
+    for instance, saved in pairs(hiddenWeaponItems) do
+        if instance and instance.Parent then
+            pcall(function() instance[saved.property] = saved.value end)
+        end
+    end
+    table.clear(hiddenWeaponItems)
+end
+local function hideOriginalWeapon(tool)
+    restoreOriginalWeapon()
+    if not tool then return end
+    for _, instance in ipairs(tool:GetDescendants()) do
+        if instance:IsA("BasePart") then
+            hiddenWeaponItems[instance] = {property = "LocalTransparencyModifier", value = instance.LocalTransparencyModifier}
+            instance.LocalTransparencyModifier = 1
+        elseif instance:IsA("Decal") or instance:IsA("Texture") then
+            hiddenWeaponItems[instance] = {property = "Transparency", value = instance.Transparency}
+            instance.Transparency = 1
+        end
+    end
+end
 local function clearCosmeticReplacement()
-    if activeCosmeticHandle then pcall(function() activeCosmeticHandle.LocalTransparencyModifier = 0 end) end
+    restoreOriginalWeapon()
     if activeCosmeticModel then pcall(function() activeCosmeticModel:Destroy() end) end
-    activeCosmeticModel, activeCosmeticHandle = nil, nil
+    activeCosmeticModel, activeCosmeticHandle, activeCosmeticTool = nil, nil, nil
 end
 local function loadGLBReceiver()
     if GLBReceiver then return true end
@@ -535,7 +557,7 @@ local function show(tab)
   end,"SCAN")
   addButton("Restore original weapon look",function()
    clearCosmeticReplacement()
-   addLabel("Local cosmetic model removed; original Handle visibility restored.")
+   addLabel("Подмена удалена; оригинальное оружие восстановлено.")
   end,"RESTORE")
   addButton("Install all GLB files",function()
    local ok, message = installLocalGLBs()
