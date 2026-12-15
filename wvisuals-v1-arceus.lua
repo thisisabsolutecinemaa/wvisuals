@@ -130,12 +130,15 @@ local function inspectLocalGLB(filename)
     return true, "НАЙДЕН: " .. path .. " (" .. tostring(#bytes) .. " байт).", path
 end
 local ASSET_BASE_URL = "https://raw.githubusercontent.com/thisisabsolutecinemaa/wvisuals/main/"
-local function installLocalGLBs()
+local function installLocalGLBs(requestedNames)
     if type(writefile) ~= "function" then
         return false, "Установка недоступна: Arceus X не предоставляет writefile."
     end
     local installed, failed = 0, {}
-    for name, filename in pairs(MODEL_FILES) do
+    local names = requestedNames or MODEL_ORDER
+    for _, name in ipairs(names) do
+        local filename = MODEL_FILES[name]
+        if filename then
         local url = ASSET_BASE_URL .. filename
         local ok, bytes = pcall(function()
             return game:HttpGet(url)
@@ -150,11 +153,14 @@ local function installLocalGLBs()
         else
             table.insert(failed, filename .. " (ошибка загрузки/проверки)")
         end
+        else
+            table.insert(failed, tostring(name) .. " (нет в MODEL_FILES)")
+        end
     end
     if #failed == 0 then
-        return true, "Установлено GLB-файлов: " .. tostring(installed) .. ". Они сохранены в файловой папке executor."
+        return true, "Установлено GLB-файлов: " .. tostring(installed) .. "/" .. tostring(#names) .. ". Они сохранены в файловой папке executor."
     end
-    return installed > 0, "Установлено: " .. tostring(installed) .. "/" .. tostring(#MODEL_ORDER) .. ". Не удалось: " .. table.concat(failed, ", ")
+    return installed > 0, "Установлено: " .. tostring(installed) .. "/" .. tostring(#names) .. ". Не удалось: " .. table.concat(failed, ", ")
 end
 
 local fogs = {
@@ -417,7 +423,7 @@ local function show(tab)
    end,"GLB")
   end
   addButton("Install character models",function()
-   local ok, message = installLocalGLBs()
+   local ok, message = installLocalGLBs(CHARACTER_MODEL_ORDER)
    addLabel(message)
   end,"DOWNLOAD")
   addButton("Restore my original character",function()
