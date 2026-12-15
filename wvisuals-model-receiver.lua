@@ -283,9 +283,9 @@ local function importFile(path, targetPart)
                 if not meshData then
                     error("Roblox отказал в EditableMesh: лимит памяти/API. Уже создано треугольников: " .. tostring(totalTriangles))
                 end
+                local colorCache, uvCache = {}, {}
                 for tri = chunkStart, chunkStart + chunkTriangles - 1 do
                     local ids, cornerColors, cornerUVs = {}, {}, {}
-                    local colorCache, uvCache = {}, {}
                     for corner = 0, 2 do
                         local sourceIndex = indexAccessor and getIndex(doc, bin, indexAccessor, tri * 3 + corner) or (tri * 3 + corner)
                         local p = (accessorPosition(doc, bin, posIndex, sourceIndex) - center) * scale
