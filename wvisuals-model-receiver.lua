@@ -304,9 +304,18 @@ local function quantizeColor(color, alpha, paletteSize)
     return Color3.new(r,g,b), ai / 3, ri..":"..gi..":"..bi..":"..ai
 end
 
-local function importFile(path, targetPart, targetOffset, hideTarget, requestedTargetDimension)
+local function importFile(path, targetPart, targetOffset, hideTarget, requestedTargetDimension, job)
     if type(readfile) ~= "function" then error("Executor не поддерживает readfile().") end
+    local function checkpoint(phase, current, total, message)
+        if job and job.cancelled then error("Импорт отменён пользователем.") end
+        if job and type(job.progress) == "function" then
+            pcall(job.progress, phase, current or 0, total or 1, message or phase)
+        end
+        task.wait()
+    end
+    checkpoint("READ", 0, 1, "Чтение GLB")
     local bytes = readfile(path)
+    checkpoint("PARSE", 0, 1, "Разбор GLB / JSON / BIN")
     local doc, bin = parseGLB(bytes)
     if not doc.meshes then error("В GLB не найдены meshes.") end
 
@@ -325,6 +334,8 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
     -- makes separate body parts overlap and causes the model to sit badly on the avatar.
     local minV, maxV = Vector3.new(math.huge,math.huge,math.huge), Vector3.new(-math.huge,-math.huge,-math.huge)
     local meshInstances = collectMeshInstances(doc)
+    local boundsWork = 0
+    checkpoint("ANALYZE", 0, #meshInstances, "Анализ сцены, узлов и материалов")
     for _, instance in ipairs(meshInstances) do
         local mesh = doc.meshes[instance.meshIndex]
         if mesh then
@@ -339,6 +350,8 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
                     local p = transformPosition(doc, bin, posIndex, sourceIndex, instance.matrix)
                     minV = Vector3.new(math.min(minV.X,p.X),math.min(minV.Y,p.Y),math.min(minV.Z,p.Z))
                     maxV = Vector3.new(math.max(maxV.X,p.X),math.max(maxV.Y,p.Y),math.max(maxV.Z,p.Z))
+                    boundsWork += 1
+                    if boundsWork % 2500 == 0 then checkpoint("ANALYZE", boundsWork, math.max(1, doc.accessors[posIndex + 1].count), "Расчёт границ и масштаба модели") end
                 end
             end
         end
@@ -349,7 +362,9 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
     local globalLargest = math.max(globalExtent.X, globalExtent.Y, globalExtent.Z)
     local globalScale = globalLargest > 0 and (targetLargestDimension / globalLargest) or 1
     local globalCenter = (minV + maxV) * 0.5
+    checkpoint("GEOMETRY", 0, 1, "Геометрия подготовлена; масштаб рассчитан")
 
+    local processedTriangles = 0
     for _, instance in ipairs(meshInstances) do
         local mesh = doc.meshes[instance.meshIndex]
         if mesh then
@@ -410,6 +425,9 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
                 local colorCache = {}
                 local uvOverflow = false
                 for tri = chunkStart, chunkStart + chunkTriangles - 1 do
+                    if (tri - chunkStart) % 500 == 0 then
+                        checkpoint("BUILD_MESH", processedTriangles, math.max(1, MAX_TOTAL_TRIANGLES), "Создание вершин, граней и UV")
+                    end
                     local ids, cornerColors, cornerUVs = {}, {}, {}
                     for corner = 0, 2 do
                         local sourceIndex = indexAccessor and getIndex(doc, bin, indexAccessor, tri * 3 + corner) or (tri * 3 + corner)
@@ -455,6 +473,7 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
                     CollisionFidelity = Enum.CollisionFidelity.Box,
                     RenderFidelity = Enum.RenderFidelity.Performance
                 })
+                checkpoint("RENDER", totalParts, math.max(1, math.ceil(takeTriangles / MAX_TRIANGLES_PER_MESH)), "Создание клиентской MeshPart")
                 meshPart.Name = "GLB_Mesh_" .. tostring(totalParts + 1)
                 meshPart.Anchored = targetPart == nil
                 meshPart.CanCollide = false
@@ -483,6 +502,7 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
                     weld.Parent = meshPart
                 end
                 totalTriangles += chunkTriangles
+                processedTriangles += chunkTriangles
                 totalParts += 1
                 chunkStart += chunkTriangles
             end
@@ -493,6 +513,7 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
     end
 
     if totalParts == 0 then model:Destroy(); error("Не найдено подходящей треугольной геометрии.") end
+    checkpoint("FINALIZE", totalParts, totalParts, "Финальная сборка и привязка объекта")
     if targetPart then
         if hideTarget ~= false then targetPart.LocalTransparencyModifier = 1 end
         model.Name = "wvisuals_Cosmetic_" .. path:gsub("[^%w_%-]", "_")
@@ -504,6 +525,32 @@ local API = {}
 function API.Import(path, targetPart, targetOffset, hideTarget, requestedTargetDimension)
     local model, triangles, parts, hasImageTextures, textureAssetsLoaded = importFile(path, targetPart, targetOffset, hideTarget, requestedTargetDimension)
     return true, model, triangles, parts, hasImageTextures, textureAssetsLoaded
+end
+
+-- Fully client-side staged pipeline. Heavy parsing/build work runs in its own task,
+-- yields between batches, reports progress, and can be cancelled without freezing the menu.
+function API.ImportAsync(path, targetPart, targetOffset, hideTarget, requestedTargetDimension, onProgress, onComplete)
+    local job = {cancelled = false, done = false, phase = "QUEUED"}
+    job.progress = onProgress
+    function job:Cancel()
+        if self.done then return false end
+        self.cancelled = true
+        return true
+    end
+    task.spawn(function()
+        local ok, model, triangles, parts, hasImageTextures, textureAssetsLoaded = pcall(
+            importFile, path, targetPart, targetOffset, hideTarget, requestedTargetDimension, job
+        )
+        job.done = true
+        job.phase = ok and "DONE" or "ERROR"
+        if not ok and type(model) == "string" and string.find(model, "отменён", 1, true) then
+            job.phase = "CANCELLED"
+        end
+        if type(onComplete) == "function" then
+            pcall(onComplete, ok, model, triangles, parts, hasImageTextures, textureAssetsLoaded, job.phase)
+        end
+    end)
+    return job
 end
 function API.SetColorPaletteSize(size)
     local allowed = {[256]=true,[512]=true,[1024]=true,[2048]=true}
