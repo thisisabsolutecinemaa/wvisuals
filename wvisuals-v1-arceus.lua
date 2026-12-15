@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
@@ -18,22 +19,56 @@ for _, container in ipairs({playerGui, game:GetService("CoreGui")}) do
     end)
 end
 
--- Local GLB assets are downloaded automatically; receiver API is fetched once by the menu.
-local MODEL_FILES = {
-    ["Tung Tung Sahur"] = "tung_tung_tung_sahur.glb",
-    ["ОЗК / Hazmat"] = "worker-in-hazmat-suit.glb",
-    ["Joey"] = "Joey.glb",
-    ["Oggy"] = "Oggy.glb",
-    ["AWP"] = "csgo_awp.glb",
-    ["AK-47"] = "ak47.glb",
-}
-local MODEL_ORDER = {"Tung Tung Sahur","ОЗК / Hazmat","Joey","Oggy","AWP","AK-47"}
-local CHARACTER_MODEL_ORDER = {"ОЗК / Hazmat","Tung Tung Sahur","Joey","Oggy"}
+-- Repository-driven GLB catalogue. Every .glb on main is discovered automatically.
+local MODEL_FILES, MODEL_URLS = {}, {}
+local MODEL_ORDER, CHARACTER_MODEL_ORDER, WEAPON_MODEL_ORDER = {}, {}, {}
 local RECEIVER_URL = "https://raw.githubusercontent.com/thisisabsolutecinemaa/wvisuals/main/wvisuals-model-receiver.lua?v=0a5c34f"
 local GLBReceiver
 local activeCosmeticModel, activeCosmeticHandle
 local WEAPON_HINTS = {"awp","ak","gun","rifle","weapon","pistol","shotgun","sniper","smg","m4","glock","deagle","revolver","kar98","mosin","scar","aug","mp5","vector"}
 local NON_WEAPON_HINTS = {"lantern","flashlight","torch","lamp","medkit","bandage","food","toolbox","radio"}
+local MODEL_CATALOG_URL = "https://api.github.com/repos/thisisabsolutecinemaa/wvisuals/git/trees/main?recursive=1"
+local function refreshRepoModels()
+    local ok, body = pcall(function() return game:HttpGet(MODEL_CATALOG_URL) end)
+    if not ok or type(body) ~= "string" then return false, "Не удалось получить список моделей GitHub." end
+    local decodedOK, data = pcall(function() return HttpService:JSONDecode(body) end)
+    if not decodedOK or type(data) ~= "table" or type(data.tree) ~= "table" then
+        return false, "GitHub вернул некорректный список файлов."
+    end
+    local files, urls, all, chars, weapons = {}, {}, {}, {}, {}
+    local seen = {}
+    for _, item in ipairs(data.tree) do
+        if item.type == "blob" and type(item.path) == "string" and item.path:lower():match("%.glb$") then
+            local filename = item.path:match("[^/]+$")
+            local base = filename:gsub("%.[Gg][Ll][Bb]$", "")
+            local display = base:gsub("[_%-]+", " ")
+            display = display:gsub("(%S)(%S*)", function(first, rest) return first:upper() .. rest end)
+            if base:lower() == "csgo_awp" then display = "AWP"
+            elseif base:lower() == "ak47" then display = "AK-47"
+            elseif base:lower() == "worker-in-hazmat-suit" then display = "ОЗК / Hazmat"
+            elseif base:lower() == "tung_tung_tung_sahur" then display = "Tung Tung Sahur"
+            elseif base:lower() == "steve_minecraft" then display = "Steve Minecraft" end
+            local key = display
+            if seen[key] then key = display .. " [" .. tostring(#all + 1) .. "]" end
+            seen[key] = true
+            files[key], urls[key] = filename, item.path
+            table.insert(all, key)
+            local lower = (display .. " " .. base):lower()
+            local isWeapon = false
+            for _, hint in ipairs(WEAPON_HINTS) do
+                if lower:find(hint, 1, true) then isWeapon = true break end
+            end
+            for _, hint in ipairs(NON_WEAPON_HINTS) do
+                if lower:find(hint, 1, true) then isWeapon = false break end
+            end
+            table.insert(isWeapon and weapons or chars, key)
+        end
+    end
+    table.sort(all); table.sort(chars); table.sort(weapons)
+    MODEL_FILES, MODEL_URLS = files, urls
+    MODEL_ORDER, CHARACTER_MODEL_ORDER, WEAPON_MODEL_ORDER = all, chars, weapons
+    return true, "Найдено GLB: " .. tostring(#all) .. " (персонажи/объекты: " .. tostring(#chars) .. ", оружие: " .. tostring(#weapons) .. ")."
+end
 local function findEquippedTool()
     local character = player.Character
     if not character then return nil, nil, "Character not loaded" end
@@ -139,7 +174,7 @@ local function installLocalGLBs(requestedNames)
     for _, name in ipairs(names) do
         local filename = MODEL_FILES[name]
         if filename then
-        local url = ASSET_BASE_URL .. filename
+        local url = ASSET_BASE_URL .. (MODEL_URLS[name] or filename)
         local ok, bytes = pcall(function()
             return game:HttpGet(url)
         end)
@@ -540,6 +575,8 @@ for _,name in ipairs(tabNames) do
 end
 -- Receiver is prepared once; GLB files download only when the user imports one.
 task.spawn(function()
+    local catalogueOK, catalogueMessage = refreshRepoModels()
+    if not catalogueOK then warn("[wvisuals] GLB catalogue unavailable: " .. tostring(catalogueMessage)) end
     local ok, err = loadGLBReceiver()
     if not ok then warn("[wvisuals] GLB receiver unavailable: " .. tostring(err)) end
 end)
