@@ -166,15 +166,6 @@ local function accessorColor(doc, bin, accessorIndex, vertexIndex)
 end
 
 
-local function accessorUV(doc, bin, accessorIndex, vertexIndex)
-    local a = doc.accessors and doc.accessors[accessorIndex + 1]
-    if not a or a.type ~= "VEC2" or a.componentType ~= 5126 then error("TEXCOORD должен быть VEC2 float32.") end
-    local view = doc.bufferViews and doc.bufferViews[(a.bufferView or -1) + 1]
-    if not view then error("Не найден bufferView TEXCOORD.") end
-    local offset = (view.byteOffset or 0) + (a.byteOffset or 0) + vertexIndex * (view.byteStride or 8)
-    return Vector2.new(readF32(bin, offset), 1 - readF32(bin, offset + 4))
-end
-
 local function decodeImageDataUri(uri)
     local mime, encoded = uri:match("^data:image/([%w%+%-%.]+);base64,(.+)$")
     if not mime or not encoded then return nil end
