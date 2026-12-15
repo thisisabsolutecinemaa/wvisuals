@@ -351,7 +351,8 @@ local function replaceCharacterWithGLB(name)
     clearCharacterReplacement()
     activeCharacterModel = model
     for _, descendant in ipairs(character:GetDescendants()) do
-        if descendant:IsA("BasePart") and descendant ~= root then
+        local belongsToReplacement = activeCharacterModel and descendant:IsDescendantOf(activeCharacterModel)
+        if descendant:IsA("BasePart") and descendant ~= root and not belongsToReplacement then
             hiddenCharacterParts[descendant] = descendant.LocalTransparencyModifier
             descendant.LocalTransparencyModifier = 1
         end
