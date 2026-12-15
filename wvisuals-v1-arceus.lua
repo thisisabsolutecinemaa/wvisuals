@@ -20,7 +20,7 @@ for _, container in ipairs({playerGui, game:GetService("CoreGui")}) do
 end
 
 -- Repository-driven GLB catalogue. Every .glb on main is discovered automatically.
-local MODEL_FILES, MODEL_URLS = {}, {}
+local MODEL_FILES, MODEL_URLS, TEXTURE_URLS = {}, {}, {}
 local MODEL_ORDER, CHARACTER_MODEL_ORDER, WEAPON_MODEL_ORDER = {}, {}, {}
 local RECEIVER_URL = "https://raw.githubusercontent.com/thisisabsolutecinemaa/wvisuals/main/wvisuals-model-receiver.lua?v=0a5c34f"
 local GLBReceiver
@@ -35,9 +35,12 @@ local function refreshRepoModels()
     if not decodedOK or type(data) ~= "table" or type(data.tree) ~= "table" then
         return false, "GitHub вернул некорректный список файлов."
     end
-    local files, urls, all, chars, weapons = {}, {}, {}, {}, {}
+    local files, urls, textureUrls, all, chars, weapons = {}, {}, {}, {}, {}, {}
     local seen = {}
     for _, item in ipairs(data.tree) do
+        if item.type == "blob" and type(item.path) == "string" and item.path:lower():match("%.(png|jpe?g|webp)$") then
+            textureUrls[item.path:match("[^/]+$")] = item.path
+        end
         if item.type == "blob" and type(item.path) == "string" and item.path:lower():match("%.glb$") then
             local filename = item.path:match("[^/]+$")
             local base = filename:gsub("%.[Gg][Ll][Bb]$", "")
@@ -65,7 +68,7 @@ local function refreshRepoModels()
         end
     end
     table.sort(all); table.sort(chars); table.sort(weapons)
-    MODEL_FILES, MODEL_URLS = files, urls
+    MODEL_FILES, MODEL_URLS, TEXTURE_URLS = files, urls, textureUrls
     MODEL_ORDER, CHARACTER_MODEL_ORDER, WEAPON_MODEL_ORDER = all, chars, weapons
     return true, "Найдено GLB: " .. tostring(#all) .. " (персонажи/объекты: " .. tostring(#chars) .. ", оружие: " .. tostring(#weapons) .. ")."
 end
@@ -192,8 +195,18 @@ local function installLocalGLBs(requestedNames)
             table.insert(failed, tostring(name) .. " (нет в MODEL_FILES)")
         end
     end
+    local texturesInstalled = 0
+    for filename, relativePath in pairs(TEXTURE_URLS) do
+        local ok, bytes = pcall(function() return game:HttpGet(ASSET_BASE_URL .. relativePath) end)
+        if ok and type(bytes) == "string" and #bytes > 8 then
+            local writeOK = pcall(writefile, filename, bytes)
+            if writeOK then texturesInstalled += 1 else table.insert(failed, filename .. " (ошибка записи текстуры)") end
+        else
+            table.insert(failed, filename .. " (ошибка загрузки текстуры)")
+        end
+    end
     if #failed == 0 then
-        return true, "Установлено GLB-файлов: " .. tostring(installed) .. "/" .. tostring(#names) .. ". Они сохранены в файловой папке executor."
+        return true, "Установлено GLB: " .. tostring(installed) .. "/" .. tostring(#names) .. "; текстур: " .. tostring(texturesInstalled) .. "."
     end
     return installed > 0, "Установлено: " .. tostring(installed) .. "/" .. tostring(#names) .. ". Не удалось: " .. table.concat(failed, ", ")
 end
