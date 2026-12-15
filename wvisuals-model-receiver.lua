@@ -119,7 +119,8 @@ local function getEmbeddedTexture(doc, bytes, primitive)
 end
 
 local function quantizeColor(color, alpha, paletteSize)
-    local levels = math.max(2, math.floor(paletteSize ^ (1/3)))
+    -- Reserve four alpha buckets so RGB+alpha combinations never exceed the selected palette.
+    local levels = math.max(2, math.floor((paletteSize / 4) ^ (1/3)))
     local function q(v)
         local n = math.floor(math.clamp(v, 0, 1) * (levels - 1) + 0.5)
         return n / (levels - 1), n
@@ -127,8 +128,8 @@ local function quantizeColor(color, alpha, paletteSize)
     local r, ri = q(color.R)
     local g, gi = q(color.G)
     local b, bi = q(color.B)
-    local ai = math.floor(math.clamp(alpha, 0, 1) * 15 + 0.5)
-    return Color3.new(r,g,b), ai / 15, tostring(ri)..":"..tostring(gi)..":"..tostring(bi)..":"..tostring(ai)
+    local ai = math.floor(math.clamp(alpha, 0, 1) * 3 + 0.5)
+    return Color3.new(r,g,b), ai / 3, tostring(ri)..":"..tostring(gi)..":"..tostring(bi)..":"..tostring(ai)
 end
 
 local function accessorColor(doc, bin, accessorIndex, vertexIndex)
