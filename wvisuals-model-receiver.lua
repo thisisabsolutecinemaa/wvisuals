@@ -407,7 +407,7 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
                 if not meshData then
                     error("Roblox отказал в EditableMesh: лимит памяти/API. Уже создано треугольников: " .. tostring(totalTriangles))
                 end
-                local colorCache, uvCache = {}, {}
+                local colorCache = {}
                 local uvOverflow = false
                 for tri = chunkStart, chunkStart + chunkTriangles - 1 do
                     local ids, cornerColors, cornerUVs = {}, {}, {}
@@ -429,28 +429,25 @@ local function importFile(path, targetPart, targetOffset, hideTarget, requestedT
                         end
                         cornerColors[corner + 1] = colorId
                         if textureAsset and uvAccessor ~= nil then
-                            local uv = accessorUV(doc, bin, uvAccessor, sourceIndex, textureTransform)
-                            local uvKey = string.format("%.5f:%.5f", uv.X, uv.Y)
-                            local uvId = uvCache[uvKey]
-                            if not uvId and not uvOverflow then
-                                local uvOK, createdId = pcall(function() return meshData:AddUV(uv) end)
-                                if uvOK then
-                                    uvId = createdId
-                                    uvCache[uvKey] = uvId
-                                else
-                                    -- Preserve geometry and vertex colors when the EditableMesh UV limit is reached.
-                                    uvOverflow = true
-                                    uvCache = {}
-                                end
-                            end
-                            cornerUVs[corner + 1] = uvId
+                            -- Keep the UV value attached to this exact source corner.
+                            -- Do not deduplicate UV IDs: UV seams and mirrored islands must remain independent.
+                            cornerUVs[corner + 1] = accessorUV(doc, bin, uvAccessor, sourceIndex, textureTransform)
                         end
                     end
                     local faceId = meshData:AddTriangle(ids[1], ids[3], ids[2])
                     -- Face corner order follows AddTriangle(ids[1], ids[3], ids[2]).
                     meshData:SetFaceColors(faceId, {cornerColors[1], cornerColors[3], cornerColors[2]})
-                    if textureAsset and #cornerUVs == 3 and cornerUVs[1] and cornerUVs[2] and cornerUVs[3] then
-                        pcall(function() meshData:SetFaceUVs(faceId, {cornerUVs[1], cornerUVs[3], cornerUVs[2]}) end)
+                    if textureAsset and uvAccessor ~= nil and cornerUVs[1] and cornerUVs[2] and cornerUVs[3] then
+                        -- AddTriangle was created in 1,3,2 order. Fetch each face-corner UV
+                        -- directly and write the matching source UV; this avoids UV seam/ID
+                        -- reuse causing faces (especially eyes/mouth) to sample another island.
+                        local faceVertices = {ids[1], ids[3], ids[2]}
+                        local sourceUVs = {cornerUVs[1], cornerUVs[3], cornerUVs[2]}
+                        for uvCorner = 1, 3 do
+                            local vertexId = faceVertices[uvCorner]
+                            local uvId = meshData:GetVertexFaceUV(vertexId, faceId)
+                            if uvId then meshData:SetUV(uvId, sourceUVs[uvCorner]) end
+                        end
                     end
                 end
 
