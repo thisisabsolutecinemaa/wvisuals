@@ -34,17 +34,31 @@ local MODEL_IDS = {
 local RECEIVER_URL = "https://raw.githubusercontent.com/thisisabsolutecinemaa/wvisuals/main/wvisuals-model-receiver.lua"
 local GLBReceiver
 local activeCosmeticModel, activeCosmeticHandle
+local WEAPON_HINTS = {"awp","ak","gun","rifle","weapon","pistol","shotgun","sniper","smg","m4","glock","deagle","revolver","kar98","mosin","scar","aug","mp5","vector"}
+local NON_WEAPON_HINTS = {"lantern","flashlight","torch","lamp","medkit","bandage","food","toolbox","radio"}
 local function findEquippedTool()
     local character = player.Character
-    if not character then return nil, nil end
+    if not character then return nil, nil, "Character not loaded" end
     for _, item in ipairs(character:GetChildren()) do
         if item:IsA("Tool") then
+            local lower = string.lower(item.Name)
+            local rejected = false
+            for _, hint in ipairs(NON_WEAPON_HINTS) do
+                if string.find(lower, hint, 1, true) then rejected = true break end
+            end
+            local accepted = false
+            for _, hint in ipairs(WEAPON_HINTS) do
+                if string.find(lower, hint, 1, true) then accepted = true break end
+            end
             local handle = item:FindFirstChild("Handle")
-            if handle and handle:IsA("BasePart") then return item, handle end
+            if not rejected and accepted and handle and handle:IsA("BasePart") then
+                return item, handle
+            end
         end
     end
-    return nil, nil
+    return nil, nil, "No recognizable firearm Tool found. Lanterns and generic Tools are rejected."
 end
+local selectedColorPalette = 1024
 local function clearCosmeticReplacement()
     if activeCosmeticHandle then pcall(function() activeCosmeticHandle.LocalTransparencyModifier = 0 end) end
     if activeCosmeticModel then pcall(function() activeCosmeticModel:Destroy() end) end
@@ -367,9 +381,9 @@ local function show(tab)
     if ok and imported and model then
      activeCosmeticModel, activeCosmeticHandle = model, handle
      addLabel(name.." cosmetic preview attached to "..tool.Name..". Damage and hitboxes unchanged.")
-     if hasImageTextures then addLabel("This GLB references PNG/JPG textures. This importer currently applies material/vertex colors, not embedded bitmap images.") end
+     if hasImageTextures then addLabel("Embedded PNG/JPG texture detected: importer attempts local image + UV mapping. If the executor blocks custom assets, only material/vertex colors remain.") end
     else
-     addLabel("Cosmetic attach failed: "..tostring(ok and model or imported))
+     addLabel("Cosmetic attach failed: "..tostring(ok and model or imported)..". Previous cosmetic was kept.")
     end
    end,"LOCAL ONLY")
   end
