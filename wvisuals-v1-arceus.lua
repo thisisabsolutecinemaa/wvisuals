@@ -22,9 +22,13 @@ end
 local MODEL_FILES = {
     ["Tung Tung Sahur"] = "tung_tung_tung_sahur.glb",
     ["ОЗК / Hazmat"] = "worker-in-hazmat-suit.glb",
+    ["Joey"] = "Joey.glb",
+    ["Oggy"] = "Oggy.glb",
     ["AWP"] = "csgo_awp.glb",
     ["AK-47"] = "ak47.glb",
 }
+local MODEL_ORDER = {"Tung Tung Sahur","ОЗК / Hazmat","Joey","Oggy","AWP","AK-47"}
+local CHARACTER_MODEL_ORDER = {"ОЗК / Hazmat","Tung Tung Sahur","Joey","Oggy"}
 local RECEIVER_URL = "https://raw.githubusercontent.com/thisisabsolutecinemaa/wvisuals/main/wvisuals-model-receiver.lua"
 local GLBReceiver
 local activeCosmeticModel, activeCosmeticHandle
@@ -150,7 +154,7 @@ local function installLocalGLBs()
     if #failed == 0 then
         return true, "Установлено GLB-файлов: " .. tostring(installed) .. ". Они сохранены в файловой папке executor."
     end
-    return installed > 0, "Установлено: " .. tostring(installed) .. "/4. Не удалось: " .. table.concat(failed, ", ")
+    return installed > 0, "Установлено: " .. tostring(installed) .. "/" .. tostring(#MODEL_ORDER) .. ". Не удалось: " .. table.concat(failed, ", ")
 end
 
 local fogs = {
@@ -406,8 +410,16 @@ local function show(tab)
   addButton("Reset Fog",resetEffects,"RESET")
  elseif tab=="Character" then
   addLabel("LOCAL CHARACTER • GLB REPLACEMENT")
-  addButton("Replace character with OЗК",function() replaceCharacterWithGLB("ОЗК / Hazmat") end,"GLB")
-  addButton("Replace character with Tung Tung Sahur",function() replaceCharacterWithGLB("Tung Tung Sahur") end,"GLB")
+  addLabel("AVAILABLE MODELS • 4 CHARACTER GLB")
+  for _,modelName in ipairs(CHARACTER_MODEL_ORDER) do
+   addButton("Replace character • "..modelName,function()
+    replaceCharacterWithGLB(modelName)
+   end,"GLB")
+  end
+  addButton("Install character models",function()
+   local ok, message = installLocalGLBs()
+   addLabel(message)
+  end,"DOWNLOAD")
   addButton("Restore my original character",function()
    clearCharacterReplacement()
    addLabel("Оригинальный внешний вид персонажа восстановлен.")
@@ -431,7 +443,7 @@ local function show(tab)
   addButton("Install all GLB files",function()
    local ok, message = installLocalGLBs()
    addLabel(message)
-  end,"DOWNLOAD 4 FILES")
+  end,"DOWNLOAD 6 FILES")
   for _,name in ipairs({"AWP","AK-47"}) do
    local filename = MODEL_FILES[name]
    addButton("COSMETIC REPLACE • "..name,function()
