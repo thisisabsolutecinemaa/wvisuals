@@ -52,7 +52,6 @@ local function findEquippedTool()
     end
     return nil, nil, "No recognizable firearm Tool found. Lanterns and generic Tools are rejected."
 end
-local selectedColorPalette = 1024
 local function clearCosmeticReplacement()
     if activeCosmeticHandle then pcall(function() activeCosmeticHandle.LocalTransparencyModifier = 0 end) end
     if activeCosmeticModel then pcall(function() activeCosmeticModel:Destroy() end) end
@@ -154,18 +153,6 @@ local function installLocalGLBs()
     return installed > 0, "Установлено: " .. tostring(installed) .. "/4. Не удалось: " .. table.concat(failed, ", ")
 end
 
-local shaders = {
- {"Clean",0,0.05,0.04,0.04,Color3.new(1,1,1)}, {"Cinematic",-0.02,0.18,-0.08,0.18,Color3.new(1,1,1)},
- {"Vibrant",0.02,0.12,0.35,0.12,Color3.new(1,1,1)}, {"Soft",0.04,-0.08,0.08,0.16,Color3.new(1,1,1)},
- {"Cold",-0.02,0.12,-0.12,0.06,Color3.fromRGB(205,225,255)}, {"Warm",0,0.08,0.12,0.08,Color3.fromRGB(255,226,190)},
- {"Noir",-0.04,0.3,-1,0.05,Color3.new(1,1,1)}, {"Retro",-0.02,0.16,-0.2,0.08,Color3.fromRGB(255,235,205)},
- {"Dream",0.05,-0.12,0.18,0.3,Color3.new(1,1,1)}, {"Sharp",-0.03,0.28,0.08,0,Color3.new(1,1,1)},
- {"Pastel",0.06,-0.15,-0.18,0.16,Color3.new(1,1,1)}, {"Emerald",-0.02,0.12,0.2,0.08,Color3.fromRGB(205,255,220)},
- {"Sunset",-0.03,0.2,0.25,0.12,Color3.fromRGB(255,205,165)}, {"Moonlight",-0.05,0.22,-0.25,0.04,Color3.fromRGB(190,205,255)},
- {"Film",-0.02,0.14,-0.1,0.06,Color3.new(1,1,1)}, {"Bright",0.08,0.05,0.1,0.1,Color3.new(1,1,1)},
- {"Muted",-0.03,0.05,-0.4,0,Color3.new(1,1,1)}, {"Candy",0.03,0.16,0.5,0.18,Color3.new(1,1,1)},
- {"Steel",-0.05,0.25,-0.35,0.02,Color3.fromRGB(215,225,235)}, {"Golden",0,0.15,0.2,0.1,Color3.fromRGB(255,240,190)},
-}
 local fogs = {
  {"Light",Color3.fromRGB(220,230,240),0.18,0.5},{"White",Color3.fromRGB(245,245,245),0.35,1},
  {"Grey",Color3.fromRGB(130,135,145),0.4,1.2},{"Blue",Color3.fromRGB(110,170,230),0.3,1},
@@ -178,12 +165,6 @@ local fogs = {
  {"Ash",Color3.fromRGB(90,90,90),0.55,2},{"Misty",Color3.fromRGB(205,215,220),0.62,2.5},
  {"Night",Color3.fromRGB(35,45,75),0.42,1.7},{"Sunrise",Color3.fromRGB(255,185,135),0.25,0.8},
 }
-local corrections = {
- {"Neutral",0,0,0,Color3.new(1,1,1)}, {"Warm",0.03,0.08,0.12,Color3.fromRGB(255,225,195)},
- {"Cold",0,0.12,-0.08,Color3.fromRGB(205,225,255)}, {"Vivid",0.02,0.18,0.35,Color3.new(1,1,1)},
- {"Desaturated",-0.02,0.1,-0.65,Color3.new(1,1,1)},
-}
-
 local function getEffect(className, name)
     local obj = Lighting:FindFirstChild(name)
     if not obj or not obj:IsA(className) then
@@ -194,19 +175,10 @@ local function getEffect(className, name)
     end
     return obj
 end
-local shaderCC = getEffect("ColorCorrectionEffect", "WVisuals_ShaderCC")
-local bloom = getEffect("BloomEffect", "WVisuals_Bloom")
 local fog = getEffect("Atmosphere", "WVisuals_Atmosphere")
-local cc = getEffect("ColorCorrectionEffect", "WVisuals_CC")
 local rainbowConnection
 local function stopRainbow()
     if rainbowConnection then rainbowConnection:Disconnect(); rainbowConnection = nil end
-end
-local function applyShader(p)
-    stopRainbow()
-    shaderCC.Brightness, shaderCC.Contrast, shaderCC.Saturation, shaderCC.TintColor = p[2],p[3],p[4],p[6]
-    bloom.Intensity, bloom.Size, bloom.Threshold = p[5],24,1
-    shaderCC.Enabled, bloom.Enabled = true,true
 end
 local function applyFog(p)
     stopRainbow()
@@ -222,14 +194,8 @@ local function rainbowFog()
         fog.Color, fog.Decay = color,color
     end)
 end
-local function applyCC(p)
-    stopRainbow()
-    cc.Brightness,cc.Contrast,cc.Saturation,cc.TintColor = p[2],p[3],p[4],p[5]
-    cc.Enabled = true
-end
 local function resetEffects()
     stopRainbow()
-    shaderCC.Enabled,bloom.Enabled,cc.Enabled = false,false,false
     fog.Density, fog.Haze, fog.Glare = 0,0,0
 end
 
@@ -335,30 +301,102 @@ local function importGLBToHand(name)
         found, message, path = inspectLocalGLB(MODEL_FILES[name])
     end
     if not found or not path then addLabel(message or "GLB file not found."); return end
-    local ok, imported, model = pcall(function()
+    local ok, imported, model, triangles, parts, hasImageTextures = pcall(function()
         return GLBReceiver.Import(path, hand, CFrame.new(0,-0.25,-0.15) * CFrame.Angles(math.rad(90),0,math.rad(90)), false)
     end)
     if ok and imported and model then
-        addLabel(name.." закреплён на настоящей руке и следует анимации Humanoid.")
+        addLabel(name.." прикреплён к руке локально.")
+        if not hasImageTextures then addLabel("В GLB нет встроенной base-color текстуры.") end
     else
         addLabel("GLB attach failed: "..tostring(ok and model or imported))
     end
 end
 
+local hiddenCharacterParts = {}
+local activeCharacterModel
+local function restoreCharacterLook()
+    for part, oldValue in pairs(hiddenCharacterParts) do
+        if part and part.Parent then pcall(function() part.LocalTransparencyModifier = oldValue end) end
+    end
+    table.clear(hiddenCharacterParts)
+end
+
+local function clearCharacterReplacement()
+    restoreCharacterLook()
+    if activeCharacterModel then pcall(function() activeCharacterModel:Destroy() end) end
+    activeCharacterModel = nil
+end
+
+local function replaceCharacterWithGLB(name)
+    local character, humanoid, root = liveCharacter()
+    if not character then return end
+    local loaded, err = loadGLBReceiver()
+    if not loaded then addLabel("Receiver error: "..tostring(err)); return end
+    local found, message, path = inspectLocalGLB(MODEL_FILES[name])
+    if not found then
+        local installed, installMessage = installLocalGLBs()
+        if not installed then addLabel(tostring(message).." | "..tostring(installMessage)); return end
+        found, message, path = inspectLocalGLB(MODEL_FILES[name])
+    end
+    if not found or not path then addLabel(message or "GLB file not found."); return end
+
+    local ok, imported, model = pcall(function()
+        return GLBReceiver.Import(path, root, CFrame.new(), false, 5.5)
+    end)
+    if not ok or not imported or not model then
+        addLabel("Character replacement failed: "..tostring(ok and model or imported))
+        return
+    end
+
+    clearCharacterReplacement()
+    activeCharacterModel = model
+    for _, descendant in ipairs(character:GetDescendants()) do
+        if descendant:IsA("BasePart") and descendant ~= root then
+            hiddenCharacterParts[descendant] = descendant.LocalTransparencyModifier
+            descendant.LocalTransparencyModifier = 1
+        end
+    end
+    addLabel(name.." заменяет внешний вид персонажа локально. Модель закреплена за HumanoidRootPart.")
+    addLabel("GLB отображается как единая модель; скелетная анимация исходного персонажа к нему не переносится.")
+end
+
+local function setThirdPerson()
+    local _, humanoid = liveCharacter()
+    if not humanoid then return end
+    player.CameraMode = Enum.CameraMode.Classic
+    player.CameraMinZoomDistance = 8
+    player.CameraMaxZoomDistance = 18
+    local camera = workspace.CurrentCamera
+    if camera then camera.CameraType = Enum.CameraType.Custom; camera.CameraSubject = humanoid; camera.FieldOfView = 70 end
+    addLabel("Вид от третьего лица включён. Дистанция камеры: 8–18.")
+end
+
+local function resetCamera()
+    local _, humanoid = liveCharacter()
+    player.CameraMode = Enum.CameraMode.Classic
+    player.CameraMinZoomDistance = 0.5
+    player.CameraMaxZoomDistance = 128
+    local camera = workspace.CurrentCamera
+    if camera then camera.CameraType = Enum.CameraType.Custom; camera.CameraSubject = humanoid end
+    addLabel("Стандартная камера восстановлена.")
+end
+
 local function show(tab)
  clearContent()
- if tab=="Shaders" then
-  addLabel("SHADERS  •  20 VISUAL PRESETS")
-  for _,p in ipairs(shaders) do addButton(p[1],function() applyShader(p) end,"APPLY") end
- elseif tab=="Fog" then
-  addLabel("FOG  •  20 PRESETS + RAINBOW")
+ if tab=="Fog" then
+  addLabel("FOG • 20 PRESETS + RAINBOW")
   for _,p in ipairs(fogs) do addButton(p[1],function() applyFog(p) end,"APPLY") end
   addButton("Rainbow Fog",rainbowFog,"ANIMATED")
- elseif tab=="CC" then
-  addLabel("COLOR CORRECTION  •  5 PRESETS")
-  for _,p in ipairs(corrections) do addButton(p[1],function() applyCC(p) end,"APPLY") end
+  addButton("Reset Fog",resetEffects,"RESET")
  elseif tab=="Character" then
-  addLabel("LIVE HUMANOID • РЕДАКТИРОВАНИЕ ТВОЕГО ПЕРСОНАЖА")
+  addLabel("LOCAL CHARACTER • GLB REPLACEMENT")
+  addButton("Replace character with OЗК",function() replaceCharacterWithGLB("ОЗК / Hazmat") end,"GLB")
+  addButton("Replace character with Tung Tung Sahur",function() replaceCharacterWithGLB("Tung Tung Sahur") end,"GLB")
+  addButton("Restore my original character",function()
+   clearCharacterReplacement()
+   addLabel("Оригинальный внешний вид персонажа восстановлен.")
+  end,"RESTORE")
+  addLabel("Локальная замена внешности; серверный персонаж не меняется.")
   addLabel("Перемещение X / Y / Z")
   for _,axis in ipairs({"X","Y","Z"}) do
    addButton("Move "..axis.." +0.5",function() moveLive(axis,0.5) end,"+")
@@ -372,33 +410,20 @@ local function show(tab)
   addLabel("Масштаб Humanoid • R15")
   addButton("Scale +0.1",function() scaleLive(0.1) end,"+")
   addButton("Scale -0.1",function() scaleLive(-0.1) end,"-")
-  addLabel("GLB-объекты крепятся к руке через Weld и следуют анимациям Humanoid. ID не нужны.")
-  addButton("Attach OЗК GLB to hand",function() importGLBToHand("ОЗК / Hazmat") end,"GLB")
  elseif tab=="Models Weapon" then
-  addLabel("GLB WEAPON • VERTICAL GRIP ON LIVE HUMANOID")
+  addLabel("GLB WEAPON • LOCAL COSMETIC")
   addButton("Attach AWP vertically",function() importGLBToHand("AWP") end,"GLB")
   addButton("Attach AK-47 vertically",function() importGLBToHand("AK-47") end,"GLB")
   addLabel("WEAPON LIBRARY • LOCAL COSMETIC SKIN")
   addButton("CHECK EQUIPPED WEAPON",function()
    local tool, handle, reason = findEquippedTool()
    if tool then addLabel("Recognized firearm: "..tool.Name.." • Handle OK.")
-   else addLabel(reason or "No recognized firearm equipped.") end
+   else addLabel(reason or "No recognizable firearm equipped.") end
   end,"SCAN")
   addButton("Restore original weapon look",function()
    clearCosmeticReplacement()
    addLabel("Local cosmetic model removed; original Handle visibility restored.")
   end,"RESTORE")
-  addLabel("COLOR PALETTE • " .. tostring(selectedColorPalette) .. " COLORS")
-  for _,palette in ipairs({256,512,1024,2048}) do
-   addButton("Set color palette: " .. tostring(palette),function()
-    selectedColorPalette = palette
-    local loaded, loadErr = loadGLBReceiver()
-    if not loaded then addLabel("Receiver error: " .. tostring(loadErr)); return end
-    local ok, value = GLBReceiver.SetColorPaletteSize(palette)
-    if ok then addLabel("Palette set to " .. tostring(value) .. " colors. Applies on next import.")
-    else addLabel(tostring(value)) end
-   end, palette == selectedColorPalette and "SELECTED" or "PALETTE")
-  end
   addButton("Install all GLB files",function()
    local ok, message = installLocalGLBs()
    addLabel(message)
@@ -417,8 +442,6 @@ local function show(tab)
      found, message, actualPath = inspectLocalGLB(filename)
     end
     if not found or not actualPath then addLabel(message or "GLB file path not resolved"); return end
-    local paletteOK, paletteError = GLBReceiver.SetColorPaletteSize(selectedColorPalette)
-    if not paletteOK then addLabel(tostring(paletteError)); return end
     local ok, imported, model, triangles, parts, hasImageTextures = pcall(function()
      return GLBReceiver.Import(actualPath, handle)
     end)
@@ -426,22 +449,29 @@ local function show(tab)
      clearCosmeticReplacement()
      activeCosmeticModel, activeCosmeticHandle = model, handle
      addLabel(name.." visual model attached to "..tool.Name..". Damage and hitboxes unchanged.")
-     if hasImageTextures then addLabel("Embedded PNG/JPG texture detected: importer attempts local image + UV mapping. If the executor blocks custom assets, only material/vertex colors remain.") end
+     if hasImageTextures then
+      addLabel("GLB содержит текстуру. Если она пустая, вероятно, executor не поддерживает custom assets либо формат изображения.")
+     else
+      addLabel("В GLB не обнаружена встроенная base-color текстура.")
+     end
     else
-     addLabel("Cosmetic attach failed: "..tostring(ok and model or imported)..". Previous cosmetic was kept.")
+     addLabel("Cosmetic attach failed: "..tostring(ok and model or imported)..".")
     end
    end,"LOCAL ONLY")
   end
+ elseif tab=="Other" then
+  addLabel("CAMERA • VIEW")
+  addButton("Enable third-person view",setThirdPerson,"8–18 STUDS")
+  addButton("Restore default camera",resetCamera,"RESET")
  end
- addButton("Reset visual effects",resetEffects,"RESET")
 end
-local tabNames={"Shaders","Fog","CC","Character","Models Weapon"}
+local tabNames={"Fog","Character","Models Weapon","Other"}
 for _,name in ipairs(tabNames) do
- local b=Instance.new("TextButton"); b.Size=UDim2.fromOffset(name=="Models Weapon" and 112 or 75,30); b.BackgroundColor3=Color3.fromRGB(42,42,52); b.BorderSizePixel=0; b.Text=name; b.TextColor3=Color3.new(1,1,1); b.Font=Enum.Font.Gotham; b.TextSize=11; b.Parent=tabs; Instance.new("UICorner",b).CornerRadius=UDim.new(0,6); b.MouseButton1Click:Connect(function() show(name) end)
+ local b=Instance.new("TextButton"); b.Size=UDim2.fromOffset(name=="Models Weapon" and 112 or (name=="Character" and 82 or 75),30); b.BackgroundColor3=Color3.fromRGB(42,42,52); b.BorderSizePixel=0; b.Text=name; b.TextColor3=Color3.new(1,1,1); b.Font=Enum.Font.Gotham; b.TextSize=11; b.Parent=tabs; Instance.new("UICorner",b).CornerRadius=UDim.new(0,6); b.MouseButton1Click:Connect(function() show(name) end)
 end
 -- Receiver is prepared once; GLB files download only when the user imports one.
 task.spawn(function()
     local ok, err = loadGLBReceiver()
     if not ok then warn("[wvisuals] GLB receiver unavailable: " .. tostring(err)) end
 end)
-show("Shaders")
+show("Character")
