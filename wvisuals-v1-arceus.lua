@@ -292,12 +292,15 @@ local hiddenHumanoidDisplayType
 local function hideCharacterLook(character, humanoid)
     table.clear(hiddenCharacterParts)
     for _, descendant in ipairs(character:GetDescendants()) do
-        if descendant:IsA("BasePart") then
-            hiddenCharacterParts[descendant] = {property = "LocalTransparencyModifier", value = descendant.LocalTransparencyModifier}
-            descendant.LocalTransparencyModifier = 1
-        elseif descendant:IsA("Decal") or descendant:IsA("Texture") then
-            hiddenCharacterParts[descendant] = {property = "Transparency", value = descendant.Transparency}
-            descendant.Transparency = 1
+        local isReplacementPart = activeCharacterModel and descendant:IsDescendantOf(activeCharacterModel)
+        if not isReplacementPart then
+            if descendant:IsA("BasePart") then
+                hiddenCharacterParts[descendant] = {property = "LocalTransparencyModifier", value = descendant.LocalTransparencyModifier}
+                descendant.LocalTransparencyModifier = 1
+            elseif descendant:IsA("Decal") or descendant:IsA("Texture") then
+                hiddenCharacterParts[descendant] = {property = "Transparency", value = descendant.Transparency}
+                descendant.Transparency = 1
+            end
         end
     end
     if humanoid then
